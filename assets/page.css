@@ -80,7 +80,7 @@ svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.7;stroke
 .grip{position:fixed;top:50%;width:36px;height:110px;margin:-55px 0 0 -18px;z-index:2;touch-action:none;cursor:ew-resize}.grip:before{content:"";position:absolute;left:16px;top:30px;width:4px;height:50px;border-radius:2px;background:var(--line)}
 /* talking it through */
 #pill{display:none;position:fixed;left:50%;bottom:26px;transform:translateX(-50%);z-index:5;background:var(--a);color:#fff;font:600 16px var(--ui);padding:0 28px;border-radius:99px}[data-theme=night] #pill,[data-theme=night] #k-ok,[data-theme=night] #k-go,[data-theme=night] #talk .on{color:#1a1917}
-.marked:not(.talking):not(.open) #pill{display:block}
+.marked:not(.talking):not(.open) #pill{display:block}.marked:not(.talking):not(.open) #say{bottom:86px}
 .in{position:relative}.in:before{content:"";position:absolute;left:-14px;top:.1em;bottom:.1em;width:3px;border-radius:2px;background:var(--a);opacity:.75}
 .view{white-space:pre-wrap;position:relative}.view:before{content:"";position:absolute;left:-14px;top:.1em;bottom:.1em;width:3px;border-radius:2px;background:var(--a);opacity:.75}
 .view.h{font-weight:700;font-size:1.3em;line-height:1.25}.view:not(.p):not(.h):not(.l):not(.q){font:.8em/1.55 "Droid Sans Mono",monospace;overflow-wrap:anywhere}

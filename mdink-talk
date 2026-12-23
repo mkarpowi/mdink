@@ -10,12 +10,13 @@ It answers on this device only (127.0.0.1), and only to an app that knows the co
 mdink sends and nothing else: they are started without tools, in an empty folder. No text is kept or logged here."""
 import hashlib, hmac, json, os, queue, secrets, shutil, signal, socket, subprocess, sys, threading, time
 
-VERSION = "1"
+VERSION = "2"
 PORT = int(os.environ.get("MDINK_TALK_PORT") or 8418)
 HOME = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "mdink-talk")
 EMPTY = os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"), "mdink-talk")
 LETTERS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # no 0, O, 1 or I
 AGENTS = ("claude", "codex")
+APP = "io.github.mkarpowi.mdink"  # the code is for this app alone: any other could say that it opens mdink:// too
 OFF = ("shell_tool", "unified_exec", "apps", "plugins", "hooks", "browser_use", "browser_use_external", "in_app_browser", "computer_use",
        "image_generation", "view_image", "multi_agent", "goals", "memories")
 
@@ -81,15 +82,17 @@ class Agent:
                    "--tools", "", "--safe-mode", "--strict-mcp-config", "--no-session-persistence", "--effort", "low", "--system-prompt", rules]
         else:
             cmd = ["codex", "app-server", "-c", 'web_search="disabled"'] + [x for f in OFF for x in ("-c", f"features.{f}=false")]
-        self.p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, cwd=EMPTY, start_new_session=True)
+        quiet = dict(os.environ, CLAUDE_CODE_DISABLE_ATTACHMENTS="1")  # or claude would open every file that the text names with an @
+        self.p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, cwd=EMPTY, env=quiet, start_new_session=True)
         Agent.alive.add(self)
 
     def greet(self):
         if self.fresh and self.name == "codex":
             self.call("initialize", {"clientInfo": {"name": "mdink-talk", "title": "mdink", "version": VERSION}})
             self.say({"method": "initialized", "params": {}})
-            self.thread = self.call("thread/start", {"cwd": EMPTY, "sandbox": "read-only", "approvalPolicy": "never", "ephemeral": True,
-                                                     "baseInstructions": self.rules})["thread"]["id"]
+            servers = self.call("config/read", {"includeLayers": False, "cwd": EMPTY})["config"].get("mcp_servers") or {}  # these bring tools too
+            self.thread = self.call("thread/start", {"cwd": EMPTY, "sandbox": "read-only", "approvalPolicy": "never", "ephemeral": True, "baseInstructions": self.rules,
+                                                     "config": {"mcp_servers": {s: {"enabled": False} for s in servers}}})["thread"]["id"]
         self.fresh = False
 
     def say(self, m):
@@ -116,7 +119,7 @@ class Agent:
         """Yields the reply piece by piece."""
         self.greet()
         if self.name == "claude":
-            self.say({"type": "user", "message": {"role": "user", "content": text}})
+            self.say({"type": "user", "message": {"role": "user", "content": " " + text if text.startswith("/") else text}})  # or it would be a command
         else:
             self.call("turn/start", {"threadId": self.thread, "input": [{"type": "text", "text": text}], "effort": "low"})
         while True:
@@ -210,6 +213,9 @@ class Talk:
                 if m["do"] == "warm":
                     agent.greet()
                     continue
+                if not old and m.get("all") is False:  # the one that knew the text is gone (Android ends idle programs): mdink tells this one everything
+                    self.wire.say(id=m["id"], again=True)
+                    continue
                 for part in agent.ask(str(m["text"])):
                     self.wire.say(id=m["id"], reply=part)
                 self.wire.say(id=m["id"], done=True, why="")
@@ -242,7 +248,7 @@ def serve():
 
 
 def call(secret, quit=False):
-    """Is it running? None: nothing answers. False: something else does, or it has another code."""
+    """Is it running? Then its version. None: nothing answers. False: something else does, or it has another code."""
     try:
         s = socket.create_connection(("127.0.0.1", PORT), 3)
     except OSError:
@@ -255,12 +261,12 @@ def call(secret, quit=False):
         if not hmac.compare_digest(str(m.get("proof")), proof(secret, "helper", mine, theirs)):
             return False
         w.say(proof=proof(secret, "mdink", theirs, mine))
-        w.hear(4096)
+        version = str(w.hear(4096).get("version") or "?")
         if quit:
             w.say(do="quit")
             w.hear(4096)
-        return True
-    except (OSError, EOFError, ValueError):
+        return version
+    except (OSError, EOFError, ValueError, AttributeError):
         return False
     finally:
         s.close()
@@ -295,6 +301,9 @@ def main():
     if not here:
         sys.exit("Neither claude nor codex is installed here. Install one of them, sign in to it once, and start mdink-talk again.")
     on = call(secret)
+    if on and on != VERSION:  # from before an update
+        stop(secret)
+        on = call(secret)
     if on is None:
         subprocess.Popen([sys.executable, os.path.abspath(__file__), "run"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
         for _ in range(50):
@@ -308,7 +317,7 @@ def main():
     tool = shutil.which("termux-open-url") or "/data/data/com.termux/files/usr/bin/termux-open-url"
     if os.path.exists(tool):
         try:
-            subprocess.run([tool, "mdink://talk?code=" + secret], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30)
+            subprocess.run([tool, "mdink://talk?code=" + secret, APP], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30)
         except (OSError, subprocess.SubprocessError):
             pass
 

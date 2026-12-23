@@ -1,4 +1,4 @@
-mdink 0.1.4: reads and writes Markdown. MIT licence.
+mdink 0.1.5: reads and writes Markdown. MIT licence.
 Files stay where they are; text that is not saved yet is kept inside the app. mdink connects to nothing but mdink-talk on this device, and only for Talk: then the passage and its note go to Claude or Codex under your own account. The microphone is used only while voice is on.
 
 Made with:

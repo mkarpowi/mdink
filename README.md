@@ -17,7 +17,7 @@ Mark a passage and tap **Talk**, or tap the speech bubble for the whole file. Sa
 
 It uses the `claude` or `codex` program that you are signed in to in Termux on the same device, so there is no key to enter. Once:
 
-    mkdir -p ~/.local/bin && curl -fsSL https://raw.githubusercontent.com/mkarpowi/mdink/main/mdink-talk -o ~/.local/bin/mdink-talk && chmod +x ~/.local/bin/mdink-talk
+    D=${PREFIX:-$HOME/.local}/bin; mkdir -p "$D" && curl -fsSL https://raw.githubusercontent.com/mkarpowi/mdink/main/mdink-talk -o "$D/mdink-talk" && chmod +x "$D/mdink-talk"
 
 Then run `mdink-talk` whenever you want to talk, and leave Termux open. It opens mdink and connects it. `mdink-talk code` shows the code to enter by hand, `new` makes another, `stop` ends it. It needs Python 3.
 

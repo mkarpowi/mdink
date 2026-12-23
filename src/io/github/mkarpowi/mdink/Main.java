@@ -153,7 +153,7 @@ public final class Main extends Activity {
 
     private String health() {
         PackageInfo v = WebView.getCurrentWebViewPackage();
-        StringBuilder b = new StringBuilder("mdink 0.1.4 on Android " + Build.VERSION.RELEASE + ", " + Build.MODEL + ", WebView " + (v == null ? "none" : v.versionName) + "\n");
+        StringBuilder b = new StringBuilder("mdink 0.1.5 on Android " + Build.VERSION.RELEASE + ", " + Build.MODEL + ", WebView " + (v == null ? "none" : v.versionName) + "\n");
         synchronized (TROUBLE) { for (String t : TROUBLE) b.append("- ").append(t).append('\n'); }
         for (ApplicationExitInfo x : getSystemService(ActivityManager.class).getHistoricalProcessExitReasons(getPackageName(), 0, 5))
             if (x.getReason() == ApplicationExitInfo.REASON_ANR || x.getReason() == ApplicationExitInfo.REASON_CRASH || x.getReason() == ApplicationExitInfo.REASON_CRASH_NATIVE) b.append("- ").append(new java.util.Date(x.getTimestamp())).append(": ").append(x.getDescription()).append('\n');

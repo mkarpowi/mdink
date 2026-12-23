@@ -9,7 +9,7 @@ import java.util.*;
 /** Stands in for mdink-talk and whom it talks to. */
 class FakeWire implements Talk.Dial, Talk.Wire {
     Talk.Ear ear; boolean off; String passage = "", rest; int id; final List<String> told = new ArrayList<>();
-    @Override public Talk.Wire open(String code, Talk.Ear e) throws IOException { if (off) throw new IOException("mdink-talk is not running. Start it in Termux"); if (!code.equals("AAAABBBBCCCCDDDD")) throw new IOException("The code does not fit"); ear = e; return this; }
+    @Override public Talk.Wire open(String code, Talk.Ear e) throws IOException { if (off) throw new IOException("mdink-talk is not running. Start it in Termux"); if (!code.equals("AAAABBBBCCCCDDDD")) throw new Talk.Refused("The code does not fit"); ear = e; return this; }
     @Override public List<String> agents() { return Arrays.asList("claude", "codex"); }
     @Override public boolean dead() { return off; }
     @Override public void close() { }

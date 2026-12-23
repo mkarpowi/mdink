@@ -25,7 +25,7 @@ final class Voice {
     private int hearing, saying;  // the number of the turn; 0: none
     private String tongue = "";
     private Runnable first;  // waits until the mouth is ready
-    private boolean able;
+    private boolean begun, able;  // the mouth has answered; and it can speak
 
     Voice(Activity a, Core.Out out) { this.a = a; this.out = out; }
 
@@ -76,12 +76,13 @@ final class Voice {
     void speak(final String text, final String lang, final int n) {
         saying = n;
         if (mouth == null) mouth = new TextToSpeech(a, new TextToSpeech.OnInitListener() { @Override public void onInit(int s) {
+            begun = true;  // without any speech engine this comes before the line above has ended
             able = s == TextToSpeech.SUCCESS;
             Runnable r = first;
             first = null;
             if (r != null) a.runOnUiThread(r);
         } });
-        else if (!able && first == null) { spoken(n); return; }
+        if (begun && !able) { spoken(n); return; }
         final Runnable go = new Runnable() { @Override public void run() { new Thread("tongue") { @Override public void run() {
             final Locale l = guess(text, Locale.forLanguageTag(lang));
             a.runOnUiThread(new Runnable() { @Override public void run() { say(text, l, n); } });
@@ -133,6 +134,6 @@ final class Voice {
     void close() {
         hearing = saying = 0;
         if (ears != null) { ears.destroy(); ears = null; }
-        if (mouth != null) { mouth.shutdown(); mouth = null; able = false; }
+        if (mouth != null) { mouth.shutdown(); mouth = null; begun = able = false; }
     }
 }

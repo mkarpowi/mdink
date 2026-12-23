@@ -19,6 +19,8 @@ final class Talk {
     interface Wire { void send(String json) throws IOException; List<String> agents(); boolean dead(); void close(); }
     interface Ear { void hear(Map<String, Object> m); void gone(); }
     interface Dial { Wire open(String code, Ear ear) throws IOException; }
+    /** mdink-talk has another code by now, so the one that was kept is of no use. */
+    static final class Refused extends IOException { Refused(String why) { super(why); } }
 
     static final String RULES = "You help an author revise a passage of their Markdown document while they talk to you. That passage, which may be the whole document, is the only text you can change.\n"
             + "When they ask for a change, send it in one of two ways, and then add one short sentence about what you did.\n"
@@ -37,7 +39,7 @@ final class Talk {
 
     // the passage: as it was, as it is after the last answer, and as it is on the page while an answer is coming
     private Core.Passage p;
-    private String base, now, focus, told, agent = "";
+    private String base, now, focus, told, asked = "", agent = "";
     private int id, turn;
     private boolean open, again;
     private final StringBuilder reply = new StringBuilder();
@@ -69,7 +71,7 @@ final class Talk {
         } });
     }
 
-    private void off(IOException e) { out.event("talk", Json.of("off", Core.why(e), "linked", linked())); }
+    private void off(IOException e) { out.event("talk", Json.of("off", Core.why(e), "linked", linked() && !(e instanceof Refused))); }
 
     private void ready(Wire w) { out.event("talk", Json.of("agents", Json.raw(Json.list(w.agents())))); }
 
@@ -123,7 +125,7 @@ final class Talk {
     synchronized String ask(String text, String who) {
         if (p == null || open) return Json.of("no", "One moment");
         if (!who.equals(agent)) { agent = who; told = null; }
-        open = true; again = false; base = now; reply.setLength(0); id++;
+        open = true; again = false; asked = text; base = now; reply.setLength(0); had.clear(); id++;
         send(text);
         return Json.of("id", id);
     }
@@ -134,10 +136,10 @@ final class Talk {
         line.execute(new Runnable() { @Override public void run() {
             try {
                 Wire w = wire();
-                String t;
-                synchronized (Talk.this) { if (n != id || !open) return; t = said(text); told = now; }
-                w.send(Json.of("do", "ask", "id", n, "agent", who, "rules", RULES, "text", t));
-            } catch (IOException e) { synchronized (Talk.this) { if (n != id) return; } fail(Core.why(e)); }
+                String t; boolean all;
+                synchronized (Talk.this) { if (n != id || !open) return; all = told == null; t = said(text); told = now; }
+                w.send(Json.of("do", "ask", "id", n, "agent", who, "rules", RULES, "all", all, "text", t));
+            } catch (IOException e) { synchronized (Talk.this) { if (n != id) return; } fail(Core.why(e)); if (e instanceof Refused) off(e); }
         } });
     }
 
@@ -161,6 +163,7 @@ final class Talk {
         synchronized (this) {
             Object n = m.get("id");
             if (!open || !(n instanceof Double) || ((Double) n).intValue() != id) return;  // of a question that was given up
+            if (Boolean.TRUE.equals(m.get("again"))) { told = null; reply.setLength(0); send(asked); return; }  // to one that knows nothing yet
             if (m.get("reply") instanceof String) {
                 reply.append((String) m.get("reply"));
                 show = System.nanoTime() - shown > 80000000L;
@@ -314,7 +317,7 @@ final class Talk {
         Answer x = new Answer();
         StringBuilder say = new StringBuilder();
         List<String[]> edits = new ArrayList<>();
-        String full = null;
+        String full = null, lone = null;
         boolean fullOpen = false;
         if (!end) r = whole(r);
         for (int i = 0; i < r.length(); ) {
@@ -330,13 +333,16 @@ final class Talk {
                 say.append(r, i, o).append('\n');
                 int e = r.indexOf(OLD1, o), w = e < 0 ? -1 : r.indexOf(NEW, e), v = w < 0 ? -1 : r.indexOf(NEW1, w);
                 if (w < 0) { x.cut = end; break; }
+                int next = r.indexOf(OLD, e);
+                if (next >= 0 && next < w) { lone = within(r.substring(o + OLD.length(), e)); break; }  // its new words are missing; those that follow are another place's
                 edits.add(new String[]{within(r.substring(o + OLD.length(), e)), within(r.substring(w + NEW.length(), v < 0 ? r.length() : v))});
                 if (v < 0) { x.cut = end; break; }
                 i = v + NEW1.length();
             }
         }
         x.say = say.toString().replaceAll("\\n\\s*\\n\\s*", "\n").trim();
-        if (full != null) {  // the empty lines around a passage are not the agent's business
+        if (lone != null) x.lost = lone;
+        else if (full != null) {  // the empty lines around a passage are not the agent's business
             int a = 0, z = base.length();
             while (a < z && base.charAt(a) == '\n') a++;
             while (z > a && base.charAt(z - 1) == '\n') z--;
@@ -358,12 +364,17 @@ final class Talk {
                 if (f == null) { x.lost = e[0]; return x; }
                 if (e[1].isEmpty() && (f[0] == 0 || base.startsWith("\n\n", f[0] - 2)) && base.startsWith("\n\n", f[1])) f[1] += 2;  // a paragraph goes, and leaves no hole
                 else if (e[1].isEmpty() && base.substring(f[1]).trim().isEmpty()) while (f[0] > 0 && base.charAt(f[0] - 1) == '\n') f[0]--;
+                else if (e[1].isEmpty() && (f[0] == 0 || base.charAt(f[0] - 1) == '\n') && base.charAt(f[1]) == '\n') f[1]++;  // nor does a line: it would cut a table in two
                 at.add(new Object[]{f[0], f[1], e[1].replace("\r\n", "\n")});
             }
             java.util.Collections.sort(at, new java.util.Comparator<Object[]>() { @Override public int compare(Object[] a, Object[] b) { return Integer.compare((Integer) a[0], (Integer) b[0]); } });
             StringBuilder b = new StringBuilder();
             int i = 0;
             for (Object[] e : at) {
+                if ((Integer) e[0] < i && ((String) e[2]).isEmpty() && base.substring((Integer) e[0], i).trim().isEmpty() && base.substring((Integer) e[1]).trim().isEmpty()) {  // the last paragraphs go one by one: only the empty lines between them are in both
+                    while (b.length() > 0 && b.charAt(b.length() - 1) == '\n') b.setLength(b.length() - 1);
+                    e[0] = i;
+                }
                 if ((Integer) e[0] < i) { x.lost = base.substring((Integer) e[0], (Integer) e[1]); return x; }  // two changes in one place
                 b.append(base, i, (Integer) e[0]).append((String) e[2]);
                 i = (Integer) e[1];

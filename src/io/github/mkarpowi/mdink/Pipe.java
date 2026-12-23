@@ -50,7 +50,7 @@ final class Pipe implements Talk.Wire {
             Map<String, Object> m = line(4096);
             String theirs = String.valueOf(m.get("nonce"));
             if (theirs.length() < 16 || theirs.equals(mine) || !MessageDigest.isEqual(proof(code, "helper", mine, theirs).getBytes(StandardCharsets.UTF_8), String.valueOf(m.get("proof")).getBytes(StandardCharsets.UTF_8)))
-                throw new IOException("The code does not fit. Run mdink-talk in Termux again");
+                throw new Talk.Refused("The code does not fit. Run mdink-talk in Termux again");
             send(Json.of("proof", proof(code, "mdink", theirs, mine)));
             Object l = line(65536).get("agents");
             if (l instanceof List) for (Object x : (List<?>) l) agents.add(String.valueOf(x));

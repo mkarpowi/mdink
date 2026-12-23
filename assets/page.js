@@ -12,9 +12,9 @@ function flag(c,on){B.classList[on?'add':'remove'](c)}
 W.onerror=function(m,u,l,c){m=m+' at '+String(u||'').replace(/.*\//,'')+':'+l+':'+c;App.oops(m);say('Something went wrong in mdink: '+m,null,true)}; // never in silence
 
 // ---- a line at the bottom, now and then with something to choose
-var sayT=0;
+var sayT=0,offer=false; // offer: what stands there is mdink-talk's question
 function say(text,acts,stay){
- var s=$('say');W.clearTimeout(sayT);s.innerHTML='';s.hidden=!text;if(!text)return;s.appendChild(make('span','',text));
+ var s=$('say');offer=false;W.clearTimeout(sayT);s.innerHTML='';s.hidden=!text;if(!text)return;s.appendChild(make('span','',text));
  each(acts||[],function(a){var b=make('button','',a[0]);b.addEventListener('click',function(){say('');a[1]()});s.appendChild(b)});
  if(!stay)sayT=W.setTimeout(function(){s.hidden=true},acts?9000:4000)}
 
@@ -68,7 +68,7 @@ function bar(){
 function show(first){ // another document, or the same one read again
  var r=call('page',!!first),i,b,n;if(!r){home();return}if(!first&&doc&&r.id!==doc.id){show(true);return}
  $('home').hidden=true;P.hidden=$('end').hidden=false;
- if(first){if(talk)end(false,true);say('');ed=null;flag('open',false);html={};els={};P.innerHTML='';write(false);find(false)}
+ if(first){n=talk&&talk.changed&&!talk.open;if(talk)end(false,true);if(n)say('The new text was not kept.',[['Copy it',function(){App.copy(App.now())}]]);else if(!offer)say('');ed=null;flag('open',false);html={};els={};P.innerHTML='';write(false);find(false)}
  draw(r);D.title=r.title||r.name;ends();
  if(first){W.scrollTo(0,0);for(i=0;r.at>0&&i<r.blocks.length;i++){b=r.blocks[i];if(b[2]>=r.at){n=els[b[0]];if(n)n.scrollIntoView();W.scrollBy(0,-64);break}}
   flag('away',false);if(r.restored)ask('Changes that were not saved are back.',[['Discard them',function(){App.reload()}],['Save',save]]);
@@ -219,7 +219,7 @@ function side(){
 // ---- talking it through with Claude or Codex: mark a passage, or nothing for the whole file; say what should change, watch it change, and keep it or not
 var talk=null,barred=false,picked=null,fading=0,agents=['claude','codex'],joining=false,
  chat=false,muted=App.get('talk.mute')==='1',left=null,said='',typed='',silent=0,hear=0,speaking=0,turns=0;
-var GET='mkdir -p ~/.local/bin && curl -fsSL https://raw.githubusercontent.com/mkarpowi/mdink/main/mdink-talk -o ~/.local/bin/mdink-talk && chmod +x ~/.local/bin/mdink-talk && ~/.local/bin/mdink-talk';
+var GET='D=${PREFIX:-$HOME/.local}/bin; mkdir -p "$D" && curl -fsSL https://raw.githubusercontent.com/mkarpowi/mdink/main/mdink-talk -o "$D/mdink-talk" && chmod +x "$D/mdink-talk" && "$D/mdink-talk"'; // in Termux itself, only $PREFIX/bin is searched for commands
 function top2(n){while(n&&n.parentNode!==P)n=n.parentNode;return n&&n.b?n:null}
 function wording(r,many){ // what is marked, with formulas as they are written
  var b=make('div'),o='';b.appendChild(r.cloneContents());each(b.querySelectorAll('.katex-html'),function(e){e.parentNode.removeChild(e)});
@@ -227,7 +227,7 @@ function wording(r,many){ // what is marked, with formulas as they are written
  if(!many)return b.textContent;each(b.children,function(e){o+=e.textContent+'\n'});return o}
 function between(r){ // the pieces that a mark touches
  var i=top2(r.startContainer),j=top2(r.endContainer),n=r.endContainer;if(!i)return null;
- if(!j){j=P.lastChild;while(j&&!j.b)j=j.previousSibling}
+ if(!j){j=n===P?P.childNodes[r.endOffset-1]:P.lastChild;while(j&&!j.b)j=j.previousSibling} // P itself: the piece where it ended has just been drawn anew
  if(j!==i&&r.endOffset===0){while(n!==j&&!n.previousSibling)n=n.parentNode;if(n===j)j=j.previousSibling||j} // it ends before the first letter of the next piece
  return j&&j.b&&j.b[2]>=i.b[1]?{a:i.b[1],z:j.b[2],f:wording(r,i!==j)}:null}
 function range(){var s=W.getSelection&&W.getSelection(),r;if(!s||!s.rangeCount||s.isCollapsed)return null;r=s.getRangeAt(0);return top2(r.startContainer)?r:null}
@@ -287,7 +287,7 @@ function signs(){
  l=tongues();$('k-y').textContent=tongue().slice(0,2).toUpperCase();$('k-y').hidden=!chat||l.length<2}
 function offered(x){ // mdink-talk has sent its code
  function go(){joining=true;App.join(x.code,agent())}
- if(x.known)go();else say('Connect mdink with Claude and Codex in Termux?',[['Connect',go],['No',function(){}]],true)}
+ if(x.known)go();else say('Connect mdink with Claude and Codex in Termux?',[['Connect',go],['No',function(){}]],true);offer=!x.known}
 each(['pill','b-talk'],function(i){$(i).addEventListener('mousedown',function(ev){ev.preventDefault()})});
 on2('pill',function(){var c=chosen()||picked1();if(c)begin(c)});on2('b-talk',function(){if(talk)end(false);else begin(ed&&ed.t.selectionStart===ed.t.selectionEnd?null:chosen()||picked1())});
 on2('k-go',send);on2('k-ok',function(){end(true)});on2('k-n',function(){end(false)});
