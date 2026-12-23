@@ -11,7 +11,8 @@ final class Json {
             char c = s.charAt(i);
             if (c == '"' || c == '\\') b.append('\\').append(c);
             else if (c == '\n') b.append("\\n");
-            else if (c < 32 || c == 0x2028 || c == 0x2029 || c == '<' || Character.isSurrogate(c) && !paired(s, i)) b.append(String.format("\\u%04x", (int) c));
+            else if (c == '<') b.append("\\u003c");
+            else if (c < 32 || c == 0x2028 || c == 0x2029 || Character.isSurrogate(c) && !paired(s, i)) b.append(String.format("\\u%04x", (int) c));
             else b.append(c);
         }
         return b.append('"').toString();

@@ -49,15 +49,38 @@ final class Markdown {
         Formula(String tex, boolean display) { this.tex = tex; this.display = display; }
     }
 
-    static final class MathBlock extends CustomBlock { String tex = ""; }
+    static final class MathBlock extends CustomBlock { String tex = "", rest = ""; int line; boolean closed; }
 
-    private static final Parser PARSER = Parser.builder()
+    private static final Parser PARSER = parser(Collections.<Integer>emptySet());
+
+    private static Parser parser(Set<Integer> not) {
+        return Parser.builder()
             .extensions(Arrays.asList(TablesExtension.create(), StrikethroughExtension.builder().requireTwoTildes(true).build(), TaskListItemsExtension.create(),
                     FootnotesExtension.create(), AlertsExtension.create()))
             .includeSourceSpans(IncludeSourceSpans.BLOCKS)
-            .customBlockParserFactory(new MathStart())
+            .customBlockParserFactory(new MathStart(not))
             .customInlineContentParserFactory(new InlineMath())
+            .maxOpenBlockParsers(100).maxInlineNesting(100)
             .build();
+    }
+
+    /** A formula that nothing closes is ordinary text: otherwise it would swallow the rest of the document. */
+    private static Node parse(String text) {
+        Node doc = PARSER.parse(text);
+        Set<Integer> not = new HashSet<>();
+        for (int i = 0; open(doc, not); i++) {
+            if (i > 20) not.add(-1);  // no formula blocks at all
+            doc = parser(not).parse(text);
+        }
+        return doc;
+    }
+
+    private static boolean open(Node n, Set<Integer> not) {
+        boolean found = false;
+        if (n instanceof MathBlock && !((MathBlock) n).closed) found = not.add(((MathBlock) n).line);
+        for (Node c = n.getFirstChild(); c != null; c = c.getNext()) found |= open(c, not);
+        return found;
+    }
 
     // ---- formulas
 
@@ -119,14 +142,18 @@ final class Markdown {
 
     /** $$ or \[ at the start of a line, up to the line that closes it. */
     private static final class MathStart extends AbstractBlockParserFactory {
+        private final Set<Integer> not;
+        MathStart(Set<Integer> not) { this.not = not; }
         @Override public BlockStart tryStart(ParserState state, MatchedBlockParser matched) {
             if (state.getIndent() >= 4) return BlockStart.none();
             String line = state.getLine().getContent().toString(), rest = line.substring(state.getNextNonSpaceIndex());
             String close = rest.startsWith("$$") ? "$$" : rest.startsWith("\\[") ? "\\]" : null;
             if (close == null) return BlockStart.none();
+            int number = state.getLine().getSourceSpan().getLineIndex();
+            if (not.contains(number) || not.contains(-1)) return BlockStart.none();
             int at = rest.indexOf(close, 2);
             if (at >= 0 && !rest.substring(at + 2).trim().isEmpty()) return BlockStart.none();  // more text follows: part of a sentence
-            return BlockStart.of(new MathParser(close)).atIndex(state.getNextNonSpaceIndex());
+            return BlockStart.of(new MathParser(close, number)).atIndex(state.getNextNonSpaceIndex());
         }
     }
 
@@ -135,17 +162,20 @@ final class Markdown {
         private final StringBuilder tex = new StringBuilder();
         private final String close;
         private boolean first = true, done;
-        MathParser(String close) { this.close = close; }
+        MathParser(String close, int line) { this.close = close; block.line = line; }
         @Override public org.commonmark.node.Block getBlock() { return block; }
         @Override public BlockContinue tryContinue(ParserState state) { return done ? BlockContinue.none() : BlockContinue.atIndex(state.getIndex()); }
         @Override public void addLine(SourceLine line) {
             String s = line.getContent().toString();
             if (first) { s = s.trim().substring(2); first = false; }
             int at = s.indexOf(close);
-            if (at >= 0) { s = s.substring(0, at); done = true; }
+            if (at >= 0) { block.rest = s.substring(at + 2).trim(); s = s.substring(0, at); done = block.closed = true; }
             tex.append(s).append('\n');
         }
-        @Override public void closeBlock() { block.tex = tex.toString().trim(); }
+        @Override public void closeBlock() {
+            block.tex = tex.toString().trim();
+            if (block.rest.matches("[.,;:!?]")) { block.tex += block.rest; block.rest = ""; }  // a full stop belongs to the formula
+        }
     }
 
     // ---- the page
@@ -160,7 +190,7 @@ final class Markdown {
             for (int i = 0; i < lines.length; i++) b.append(i < skip ? "" : lines[i]).append('\n');
             body = b.toString();
         }
-        Node doc = PARSER.parse(body);
+        Node doc = parse(body);
         Html h = new Html(links, p);
         List<Node> tops = new ArrayList<>();
         for (Node n = doc.getFirstChild(); n != null; n = n.getNext()) tops.add(n);
@@ -177,12 +207,21 @@ final class Markdown {
             if (a <= last) {  // two pieces on the same lines are written in together
                 if (p.blocks.isEmpty()) continue;
                 Block b = p.blocks.remove(p.blocks.size() - 1);
-                p.blocks.add(new Block(b.start, Math.max(b.end, z), b.kind, b.html + h.block(n)));
-            } else p.blocks.add(new Block(a, z, kind(n), h.block(n)));
+                p.blocks.add(new Block(b.start, Math.max(b.end, z), b.kind, b.html + safe(h, n, lines, a, z)));
+            } else p.blocks.add(new Block(a, z, kind(n), safe(h, n, lines, a, z)));
             last = Math.max(last, z);
         }
         if (p.title.isEmpty()) for (Head x : p.heads) if (x.level == 1) { p.title = plain(x.html); break; }
         return p;
+    }
+
+    /** Should a piece ever fail, its Markdown is shown, and the rest of the page is as usual. */
+    private static String safe(Html h, Node n, String[] lines, int a, int z) {
+        try { return h.block(n); } catch (RuntimeException | StackOverflowError e) {
+            StringBuilder b = new StringBuilder();
+            for (int i = a; i <= z && i < lines.length; i++) b.append(lines[i]).append('\n');
+            return "<pre><code>" + escape(b.toString()) + "</code></pre>";
+        }
     }
 
     private static String kind(Node n) {
@@ -295,7 +334,7 @@ final class Markdown {
                         String t = inline(e.getValue()), id = slug(page.title);
                         page.math |= t.contains("class=\"tx");
                         page.heads.add(new Head(1, 0, id, t));
-                        b.append("<h1 id=\"").append(id).append("\">").append(t).append("</h1>");
+                        b.append("<h1 id=\"md-").append(id).append("\">").append(t).append("</h1>");
                     }
                 }
             b.append("<dl>");
@@ -337,7 +376,7 @@ final class Markdown {
             if (n instanceof StrongEmphasis) return in("strong", n);
             if (n instanceof Strikethrough) return in("del", n);
             if (n instanceof Formula) return math(((Formula) n).tex, ((Formula) n).display, "span");
-            if (n instanceof MathBlock) return math(((MathBlock) n).tex, true, "div");
+            if (n instanceof MathBlock) return math(((MathBlock) n).tex, true, "div") + (((MathBlock) n).rest.isEmpty() ? "" : "<p>" + inline(((MathBlock) n).rest) + "</p>");
             if (n instanceof Paragraph) {
                 Node up = n.getParent() == null ? null : n.getParent().getParent();
                 return up instanceof ListBlock && ((ListBlock) up).isTight() ? children(n) : in("p", n);
@@ -347,7 +386,7 @@ final class Markdown {
                 String t = children(n), id = slug(plain(t));
                 List<SourceSpan> at = n.getSourceSpans();
                 page.heads.add(new Head(l, at.isEmpty() ? 0 : at.get(0).getLineIndex(), id, t.replaceAll("</?a[^>]*>", "").replaceAll("<img[^>]*>", "")));
-                return "<h" + l + " id=\"" + id + "\">" + t + "</h" + l + ">";
+                return "<h" + l + " id=\"md-" + id + "\">" + t + "</h" + l + ">";
             }
             if (n instanceof Link) return link(((Link) n).getDestination(), ((Link) n).getTitle(), children(n));
             if (n instanceof Image) return picture(((Image) n).getDestination(), plain(children(n)), ((Image) n).getTitle(), "");
@@ -394,11 +433,11 @@ final class Markdown {
             if (n instanceof FootnoteReference) {
                 String l = ((FootnoteReference) n).getLabel();
                 String s = slug0(l);
-                return "<sup class=\"fn\"><a href=\"#fn-" + s + "\" id=\"fr-" + s + "\">" + (notes.containsKey(l) ? notes.get(l) : l) + "</a></sup>";
+                return "<sup class=\"fn\"><a href=\"#fn-" + s + "\" id=\"md-fr-" + s + "\">" + (notes.containsKey(l) ? notes.get(l) : l) + "</a></sup>";
             }
             if (n instanceof FootnoteDefinition) {
                 String l = ((FootnoteDefinition) n).getLabel(), s = slug0(l);
-                return "<div class=\"fnote\" id=\"fn-" + s + "\"><a class=\"back\" href=\"#fr-" + s + "\">" + (notes.containsKey(l) ? "" + notes.get(l) : escape(l)) + "</a><div>" + children(n) + "</div></div>";
+                return "<div class=\"fnote\" id=\"md-fn-" + s + "\"><a class=\"back\" href=\"#fr-" + s + "\">" + (notes.containsKey(l) ? "" + notes.get(l) : escape(l)) + "</a><div>" + children(n) + "</div></div>";
             }
             if (n instanceof InlineFootnote) return "<small class=\"aside\"> (" + children(n) + ")</small>";
             return children(n);
@@ -410,7 +449,7 @@ final class Markdown {
         }
 
         private String code(String s, String info) {
-            String lang = info == null ? "" : info.trim().split("[\\s{]")[0].toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9+#-]", "");
+            String lang = info == null ? "" : info.trim().toLowerCase(Locale.ROOT).replaceFirst("^\\{?\\.?([a-z0-9+#-]*)[\\s\\S]*$", "$1");
             if (lang.equals("math") || lang.equals("latex-math")) return math(s.trim(), true, "div");
             page.code |= !lang.isEmpty();
             return "<pre" + (lang.isEmpty() ? "" : " data-lang=\"" + lang + "\"") + "><code>" + escape(s.replaceFirst("\n$", "")) + "</code></pre>";

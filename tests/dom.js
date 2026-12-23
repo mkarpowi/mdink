@@ -69,6 +69,7 @@ function tick(){var i,t;for(i=0;i<6;i++){t=TIMERS;TIMERS=[];t.forEach(function(x
  if(/highlight/.test(s.src))window.hljs={getLanguage:function(l){return l==='python'},highlight:function(x){return{value:'<span class="hljs-keyword">'+esc(x)+'</span>'}}};s.onload()});pump()}}
 function pump(){var l=rpc('events');if(l)l.split('\n').forEach(function(x){var i=x.indexOf('\t');window.on(x.slice(0,i),JSON.parse(x.slice(i+1)))})}
 var App={};rpc('names').split(' ').forEach(function(n){App[n]=function(){var r=rpc.apply(null,['call',n].concat([].slice.call(arguments)));if(r.slice(0,2)==='!!')throw new Error('App.'+n+': '+r);return r.charAt(0)==='='?r.slice(1):r==='true'}});
+App.tall=function(){return window.TALL||window.innerHeight};
 function ok(name,x,more){if(!x)BAD++;print((x?'ok    ':'FAIL  ')+name+(x||more===undefined?'':'   got: '+JSON.stringify(more).slice(0,400)))}
 var id=function(i){return document.getElementById(i)},page=function(){return id('p')};
 function piece1(s){return page().children.filter(function(e){return e.textContent.indexOf(s)>=0})[0]||null}

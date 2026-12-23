@@ -1,4 +1,4 @@
-mdink 0.1.0: reads and writes Markdown. MIT licence.
+mdink 0.1.3: reads and writes Markdown. MIT licence.
 It has no permission to use the internet. Files stay where they are; text that is not saved yet is kept inside the app.
 
 Made with:

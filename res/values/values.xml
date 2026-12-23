@@ -1,10 +1,11 @@
 <resources>
-  <color name="ink">#2342a0</color>
+  <color name="tile">#16161a</color>
+  <color name="accent">#b93d16</color>
   <color name="paper">#fbf6ea</color>
   <style name="Page" parent="@android:style/Theme.Material.Light.NoActionBar">
     <item name="android:windowBackground">@color/paper</item>
     <item name="android:windowSplashScreenBackground">@color/paper</item>
-    <item name="android:windowSplashScreenIconBackgroundColor">@color/ink</item>
-    <item name="android:colorAccent">@color/ink</item>
+    <item name="android:windowSplashScreenIconBackgroundColor">@color/tile</item>
+    <item name="android:colorAccent">@color/accent</item>
   </style>
 </resources>

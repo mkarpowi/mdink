@@ -1,3 +1,5 @@
+<img src="logo/icon.svg" width="88" alt="">
+
 # mdink
 
 Reads and writes Markdown on Android phones, foldables and tablets. It opens as a reader; the pencil switches on writing, where the piece you tap shows its Markdown and the rest stays typeset.
@@ -14,7 +16,7 @@ Keys: Ctrl+S save, Ctrl+E write, Ctrl+F find, Ctrl+O open, Ctrl+N new, Ctrl+/ wh
 
     ANDROID_JAR=/path/to/android-33/android.jar ./build.sh     # makes out/mdink.apk
     tests/run.sh OUT [list-of-markdown-files]                   # the core, on a JDK
-    tests/page.sh OUT t_read.js                                 # the page, in mutool; also t_write.js, t_random.js, t_real.js
+    tests/page.sh OUT t_read.js                                 # the page, in mutool; also t_write.js, t_fix.js, t_random.js, t_real.js
 
 `src/` holds the core in plain Java (`Markdown`, `Doc`, `Core`) and the Android layer (`Main`); `assets/` holds the page. The first build makes a signing key in `~/.config/mdink`. Keep a copy of it: Android only installs an update signed with the same key.
 

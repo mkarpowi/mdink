@@ -1,9 +1,10 @@
 <resources>
   <color name="paper">#1a1917</color>
+  <color name="accent">#ff8a66</color>
   <style name="Page" parent="@android:style/Theme.Material.NoActionBar">
     <item name="android:windowBackground">@color/paper</item>
     <item name="android:windowSplashScreenBackground">@color/paper</item>
-    <item name="android:windowSplashScreenIconBackgroundColor">@color/ink</item>
-    <item name="android:colorAccent">#a3b7f7</item>
+    <item name="android:windowSplashScreenIconBackgroundColor">@color/tile</item>
+    <item name="android:colorAccent">@color/accent</item>
   </style>
 </resources>

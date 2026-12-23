@@ -1,17 +1,23 @@
 package io.github.mkarpowi.mdink;
 
 import android.app.Activity;
+import android.app.ActivityManager;
+import android.app.AlertDialog;
+import android.app.ApplicationExitInfo;
 import android.content.ActivityNotFoundException;
 import android.content.ContentResolver;
 import android.content.Context;
+import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.UriPermission;
+import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
 import android.database.Cursor;
 import android.graphics.Color;
 import android.graphics.Insets;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -24,9 +30,11 @@ import android.util.Log;
 import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
+import android.webkit.ConsoleMessage;
 import android.webkit.JavascriptInterface;
 import android.webkit.RenderProcessGoneDetail;
 import android.webkit.ValueCallback;
+import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
@@ -54,6 +62,7 @@ import java.util.concurrent.Executors;
 /** What only Android can do: the window, the file pickers, reading and writing. The rest is in Core and in the page. */
 public final class Main extends Activity {
     private static final int FILE = 1, FOLDER = 2, MAKE = 3;
+    private static final String HOST = "appassets.androidplatform.net";  // set aside by Google for pages inside an app; never on the network
     private static final int RW = Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION;
     private static Core core;  // one for as long as the app lives, whatever happens to its window
     private static volatile Main now;
@@ -90,11 +99,16 @@ public final class Main extends Activity {
         web.setBackgroundColor(Color.TRANSPARENT);
         web.addJavascriptInterface(new Bridge(), "App");
         web.setWebViewClient(new Client());
+        web.setWebChromeClient(new WebChromeClient() { @Override public boolean onConsoleMessage(ConsoleMessage m) {
+            if (m.messageLevel() == ConsoleMessage.MessageLevel.ERROR) trouble(m.message() + " (" + String.valueOf(m.sourceId()).replaceAll(".*/", "") + ":" + m.lineNumber() + ")");
+            return true;
+        } });
         root.addView(web);
         setContentView(root);
         look(night() ? "#1a1917" : "#fbf6ea", night());
-        web.loadUrl("https://mdink.local/");
+        web.loadUrl("https://" + HOST + "/");
         web.requestFocus();
+        hand.postDelayed(late, 10000);
         getOnBackInvokedDispatcher().registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, new OnBackInvokedCallback() { @Override public void onBackInvoked() { back(); } });
 
         Intent i = getIntent();
@@ -106,6 +120,25 @@ public final class Main extends Activity {
         else if (!last.isEmpty()) core.open(last, true);
         else tell("home", "null");
         if (!first && !core.get("folder").isEmpty()) tell("files", "null");
+    }
+
+    // ---- when something goes wrong, it should be possible to say what
+
+    private static final List<String> TROUBLE = Collections.synchronizedList(new ArrayList<String>());
+
+    private static void trouble(String what) { Log.w("mdink", what); if (TROUBLE.size() < 20) TROUBLE.add(what); }
+
+    private final Runnable late = new Runnable() { @Override public void run() {
+        if (!ready && !isFinishing()) new AlertDialog.Builder(Main.this).setTitle("The page did not start").setMessage(health()).setPositiveButton("Try again", new DialogInterface.OnClickListener() { @Override public void onClick(DialogInterface d, int w) { recreate(); } }).show();
+    } };
+
+    private String health() {
+        PackageInfo v = WebView.getCurrentWebViewPackage();
+        StringBuilder b = new StringBuilder("mdink 0.1.3 on Android " + Build.VERSION.RELEASE + ", " + Build.MODEL + ", WebView " + (v == null ? "none" : v.versionName) + "\n");
+        synchronized (TROUBLE) { for (String t : TROUBLE) b.append("- ").append(t).append('\n'); }
+        for (ApplicationExitInfo x : getSystemService(ActivityManager.class).getHistoricalProcessExitReasons(getPackageName(), 0, 5))
+            if (x.getReason() == ApplicationExitInfo.REASON_ANR || x.getReason() == ApplicationExitInfo.REASON_CRASH || x.getReason() == ApplicationExitInfo.REASON_CRASH_NATIVE) b.append("- ").append(new java.util.Date(x.getTimestamp())).append(": ").append(x.getDescription()).append('\n');
+        return b.toString();
     }
 
     /** The document that another app hands over, if any. */
@@ -212,7 +245,7 @@ public final class Main extends Activity {
         if (u == null) return;
         keep(u, RW);
         if (what == FILE) core.open(u.toString());
-        else if (what == MAKE) { if (core.get("making").equals("copy")) core.saveAs(u.toString()); else core.fresh(u.toString()); }
+        else if (what == MAKE) { String from = core.get("making"); if (from.isEmpty()) core.fresh(u.toString()); else core.saveAs(u.toString(), from); }
         else if (what == FOLDER) {
             walked = System.currentTimeMillis();
             String name = u.getLastPathSegment();
@@ -226,6 +259,9 @@ public final class Main extends Activity {
     /** What the page can ask for. It is the app's own page; a document cannot run anything. */
     public final class Bridge {
         @JavascriptInterface public String page(boolean fresh) { return core.page(fresh); }
+        @JavascriptInterface public String around() { return core.around(); }
+        /** The height of the window without regard to the keyboard. */
+        @JavascriptInterface public int tall() { return getResources().getConfiguration().screenHeightDp; }
         @JavascriptInterface public String recent() { return core.recent(); }
         @JavascriptInterface public String files() { return core.files(); }
         @JavascriptInterface public String source(int a, int z) { return core.source(a, z); }
@@ -241,10 +277,10 @@ public final class Main extends Activity {
         @JavascriptInterface public void reload() { core.reload(); }
         @JavascriptInterface public boolean follow(String href) { return core.follow(href); }
         @JavascriptInterface public boolean night() { return Main.this.night(); }
-        @JavascriptInterface public void oops(String what) { Log.w("mdink", what); }
+        @JavascriptInterface public void oops(String what) { trouble(what); }
 
         @JavascriptInterface public String notices() {
-            try (InputStream i = getAssets().open("notices.txt")) { return new String(all(i, 0), StandardCharsets.UTF_8); } catch (IOException e) { return ""; }
+            try (InputStream i = getAssets().open("notices.txt")) { return health() + "\n" + new String(all(i, 0), StandardCharsets.UTF_8); } catch (IOException e) { return health(); }
         }
 
         @JavascriptInterface public void ready() {
@@ -268,7 +304,8 @@ public final class Main extends Activity {
 
         /** With a name: a copy of the open document. Without: a new, empty note. */
         @JavascriptInterface public void create(final String name) {
-            core.set("making", name.isEmpty() ? "new" : "copy");
+            core.set("making", name.isEmpty() ? "" : core.id());
+            core.flush();
             hand.post(new Runnable() { @Override public void run() {
                 ask(near(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("text/markdown").putExtra(Intent.EXTRA_TITLE, name.isEmpty() ? "note.md" : name)), MAKE);
             } });
@@ -297,7 +334,7 @@ public final class Main extends Activity {
             String p = u.getPath();
             if ("data".equals(u.getScheme())) return null;
             try {
-                if (!"mdink.local".equals(u.getHost()) || p == null || p.contains("..")) return answer(404, "text/plain", new byte[0]);
+                if (!HOST.equals(u.getHost()) || p == null || p.contains("..")) return answer(404, "text/plain", new byte[0]);
                 String name = p.equals("/") ? "page.html" : p.substring(1), type = type(name);
                 if (type == null) return answer(404, "text/plain", new byte[0]);
                 if (!name.startsWith("doc/")) try (InputStream i = getAssets().open(name)) { return answer(200, type, all(i, 0)); }

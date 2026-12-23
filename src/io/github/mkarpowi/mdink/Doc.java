@@ -109,7 +109,7 @@ final class Doc {
         List<String> in = new ArrayList<>();
         for (int i = 0; i < n.length; i++) in.add(n[i] + (last && i == n.length - 1 ? "" : nl));
         for (int i = 0; i < Math.min(n.length, gone) && bare(lines.get(a + i)).equals(n[i]); i++)
-            if (!lines.get(a + i).equals(n[i]) || i == n.length - 1 && last) in.set(i, lines.get(a + i)); else break;
+            if (lines.get(a + i).equals(n[i]) != (last && i == n.length - 1)) break; else in.set(i, lines.get(a + i));  // only the last line of a file has no ending
         for (int i = 1; i <= Math.min(n.length, gone) && bare(lines.get(a + gone - i)).equals(n[n.length - i]); i++) in.set(n.length - i, lines.get(a + gone - i));
         return in;
     }
