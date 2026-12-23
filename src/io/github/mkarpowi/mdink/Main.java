@@ -153,7 +153,7 @@ public final class Main extends Activity {
 
     private String health() {
         PackageInfo v = WebView.getCurrentWebViewPackage();
-        StringBuilder b = new StringBuilder("mdink 0.1.5 on Android " + Build.VERSION.RELEASE + ", " + Build.MODEL + ", WebView " + (v == null ? "none" : v.versionName) + "\n");
+        StringBuilder b = new StringBuilder("mdink 0.1.6 on Android " + Build.VERSION.RELEASE + ", " + Build.MODEL + ", WebView " + (v == null ? "none" : v.versionName) + "\n");
         synchronized (TROUBLE) { for (String t : TROUBLE) b.append("- ").append(t).append('\n'); }
         for (ApplicationExitInfo x : getSystemService(ActivityManager.class).getHistoricalProcessExitReasons(getPackageName(), 0, 5))
             if (x.getReason() == ApplicationExitInfo.REASON_ANR || x.getReason() == ApplicationExitInfo.REASON_CRASH || x.getReason() == ApplicationExitInfo.REASON_CRASH_NATIVE) b.append("- ").append(new java.util.Date(x.getTimestamp())).append(": ").append(x.getDescription()).append('\n');
@@ -310,6 +310,8 @@ public final class Main extends Activity {
         @JavascriptInterface public String hush() { return talk.hush(); }
         @JavascriptInterface public String keep() { return talk.keep(); }
         @JavascriptInterface public String where() { return talk.where(); }
+        @JavascriptInterface public void models() { talk.models(); }
+        @JavascriptInterface public boolean fresh() { return talk.fresh(); }
         @JavascriptInterface public String now() { return talk.text(); }
         @JavascriptInterface public void join(String code, String who) { talk.join(code, who); }
         @JavascriptInterface public boolean ears() { return voice.can(); }

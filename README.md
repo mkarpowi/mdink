@@ -21,9 +21,11 @@ It uses the `claude` or `codex` program that you are signed in to in Termux on t
 
 Then run `mdink-talk` whenever you want to talk, and leave Termux open. It opens mdink and connects it. `mdink-talk code` shows the code to enter by hand, `new` makes another, `stop` ends it. It needs Python 3.
 
+Each document has a conversation of its own, which goes on when you come back to it, also another day: "as I said about the introduction" works. **Settings** (the sliders at the top) has the model to talk with, from the list that Claude Code and Codex give for your account, quick or careful answers, the language you speak, and **Start a new conversation**.
+
 By voice: tap **Voice** and speak. "Keep it", "go back", "read it", "mute" and "stop" are for mdink itself; the microphone button turns it off at once.
 
-What goes where: the marked passage and, for context, the note it is in go to mdink-talk on this device, and from there to Anthropic or OpenAI, under your own account. mdink itself makes no other connection. Android asks for the internet permission even for one inside the device; the page and the documents are kept off the network. The two sides prove to each other that they know the code before any text is sent. The agents are started without tools. Speech is turned into text by the device's own speech service, which may be an online one.
+What goes where: the marked passage and, for context, the note it is in go to mdink-talk on this device, and from there to Anthropic or OpenAI, under your own account. mdink itself makes no other connection. Android asks for the internet permission even for one inside the device; the page and the documents are kept off the network. The two sides prove to each other that they know the code before any text is sent. The agents are started without tools. Claude Code and Codex keep the conversations in their own folders in Termux, as they do with every other; mdink-talk notes only which one belongs to which document, by a number that does not tell its name. Speech is turned into text by the device's own speech service, which may be an online one.
 
 Keys: Ctrl+S save, Ctrl+E write, Ctrl+F find, Ctrl+O open, Ctrl+N new, Ctrl+/ whole Markdown, Ctrl+B and Ctrl+I, Ctrl+Z and Ctrl+Y, Ctrl+K talk, Ctrl+Enter keep, Ctrl+M microphone, Ctrl+P print, Ctrl+\ side panel, Ctrl+plus and minus size, Alt+left and right width, Alt+up and down the note before and after.
 

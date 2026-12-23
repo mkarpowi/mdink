@@ -237,7 +237,19 @@ function chosen(){ // on the page, or in the piece that is open for writing
 function picked1(){return picked&&between(picked)}
 D.addEventListener('selectionchange',function(){ // on a touch screen the mark goes away a moment before the tap arrives
  var r=talk||ed?null:range();W.clearTimeout(fading);if(r){picked=r.cloneRange();flag('marked',true)}else fading=W.setTimeout(function(){picked=null;flag('marked',false)},450)});
-function agent(){var a=App.get('talk.agent');return agents.indexOf(a)>=0?a:agents[0]||'claude'}
+// whom to talk with: the program and one of its models, 'claude|opus'; the lists come from the programs themselves, through mdink-talk
+function whom(){var w=(App.get('talk.with')||App.get('talk.agent')||'')+'|',a=w.split('|');return agents.indexOf(a[0])>=0?a[0]+'|'+a[1]:(agents[0]||'claude')+'|'}
+function agent(){return whom()+'|'+(App.get('talk.answers')||'quick')}
+function lists(){ // the same choice in the settings and beside the words
+ var l=[],v=whom(),a=v.split('|'),known=false;try{l=JSON.parse(App.get('talk.models')||'[]')}catch(e){}
+ each(agents,function(n){if(!l.some(function(g){return g[0]===n}))l.push([n,called(n),[['','As set in '+(n==='claude'?'Claude Code':called(n))]]])});
+ l=l.filter(function(g){return agents.indexOf(g[0])>=0});each(l,function(g){each(g[2],function(m){if(g[0]+'|'+m[0]===v)known=true})});
+ each(['m-a','k-a'],function(i){var e=$(i);e.innerHTML='';if(!known)e.appendChild(choice(v,called(a[0])+': '+a[1]));
+  each(l,function(g){var o=make('optgroup');o.setAttribute('label',g[1]);each(g[2],function(m){o.appendChild(choice(g[0]+'|'+m[0],m[0]||i==='m-a'?m[1]:g[1]))});e.appendChild(o)});e.value=v});
+ $('m-q').value=App.get('talk.answers')||'quick';l=App.ears()?tongues():[];$('m-v').hidden=l.length<2;$('m-y').innerHTML='';
+ each(l,function(t){var n=t;try{n=new Intl.DisplayNames([t],{type:'language'}).of(t.slice(0,2))}catch(e){}$('m-y').appendChild(choice(t,n.charAt(0).toUpperCase()+n.slice(1)))});$('m-y').value=tongue();locks()}
+function choice(v,t){var o=make('option','',t);o.setAttribute('value',v);return o}
+function locks(){var no=!!(talk&&talk.open);$('m-a').disabled=$('k-a').disabled=$('m-q').disabled=no;$('m-n').disabled=no||!doc||doc.foreign}
 function called(a){return a.charAt(0).toUpperCase()+a.slice(1)}
 function begin(c){ // without a passage: the whole file
  var r;if(!doc||doc.foreign||talk)return;if(ed){leave();if(ed)return}
@@ -245,7 +257,7 @@ function begin(c){ // without a passage: the whole file
  say('');sheet(false);if(!$('find').hidden)find(false);if(has('panel'))panel(false);
  talk={a:r.a,z:r.z,whole:!c,parts:[],open:false,changed:false,id:0,v:0,next:'',seen:true,at:-1};
  if(W.getSelection&&W.getSelection().removeAllRanges)W.getSelection().removeAllRanges();picked=null;flag('marked',false);
- flag('talking',true);flag('away',false);$('talk').hidden=false;$('k-q').value='';tell('');draw(doc);join(!r.linked);
+ lists();App.models();flag('talking',true);flag('away',false);$('talk').hidden=false;$('k-q').value='';tell('');draw(doc);join(!r.linked);
  if(c)see(P.querySelectorAll('.in')[0]);if(r.linked&&App.get('talk.voice')==='1')voice(true);else if(r.linked)$('k-q').focus()}
 function join(yes){$('k-join').hidden=!yes;$('k-in').hidden=$('k-do').hidden=yes;signs()}
 function tell(s,bad){var e=$('k-r');e.textContent=s;e.className=bad?'bad':'';$('k-t').hidden=!bad||!/Termux/.test(s)}
@@ -257,7 +269,7 @@ function place(l){ // the pieces that change, with old and new words; true if th
 function answer(d){
  var g=talk,q;
  if(d.agents){agents=d.agents;if(joining){joining=false;say(agents.length?agents.map(called).join(' and ')+(agents.length>1?' are':' is')+' connected.'+(g?'':' Mark a passage, or tap Talk for the whole file.'):'Neither claude nor codex is installed in Termux.')}
-  if(g&&!$('k-join').hidden){tell('');join(false);$('k-q').focus()}else if(g&&$('k-r').className)tell('');signs();return}
+  App.models();lists();if(g&&!$('k-join').hidden){tell('');join(false);$('k-q').focus()}else if(g&&$('k-r').className)tell('');signs();return}
  if(d.off!=null){joining=false;if(!g)say(d.off+'.',null,true);else{if(!d.linked)join(true);tell(d.off+'.',true)}return}
  if(!g||d.id!==g.id||!g.open||d.v<g.v)return;g.v=d.v;
  if(d.parts){if(place(d.parts))draw(doc)}g.open=!d.done;g.changed=d.changed;tell(d.say||(d.done?'':'…'),d.bad);
@@ -278,7 +290,7 @@ function end(yes,quiet){
  if(yes)say('Kept.',[['Undo',function(){if(!talk)back(true)}]]);
  else if(g.changed&&!quiet){var id=doc.id;say('Your text is as it was.',[['Take the new one after all',function(){if(talk||!doc||doc.id!==id)return;if(ed)leave();var x=call('keep');if(x.no)say(x.no+'.');else draw(x)}]])}}
 function signs(){
- var g=talk,m=$('k-u'),v=$('k-v'),l;if(!g)return;$('k-a').textContent=called(agent());$('k-a').disabled=g.open||agents.length<2;
+ var g=talk,m=$('k-u'),v=$('k-v'),l;if(!g)return;locks();
  $('k-ok').disabled=g.open||!g.changed;$('k-n').textContent=g.changed||g.open?'Go back':'Close';
  $('k-go').firstChild.firstChild.setAttribute('href',g.open&&!$('k-q').value.trim()?'#i-stop':'#i-send');$('k-go').setAttribute('aria-label',g.open&&!$('k-q').value.trim()?'Stop':'Send');
  $('k-c').hidden=g.parts.length<2;$('k-c').textContent=g.at>=0&&g.parts.length?Math.min(g.at+1,g.parts.length)+' of '+g.parts.length:g.parts.length+' places';
@@ -291,7 +303,9 @@ function offered(x){ // mdink-talk has sent its code
 each(['pill','b-talk'],function(i){$(i).addEventListener('mousedown',function(ev){ev.preventDefault()})});
 on2('pill',function(){var c=chosen()||picked1();if(c)begin(c)});on2('b-talk',function(){if(talk)end(false);else begin(ed&&ed.t.selectionStart===ed.t.selectionEnd?null:chosen()||picked1())});
 on2('k-go',send);on2('k-ok',function(){end(true)});on2('k-n',function(){end(false)});
-on2('k-a',function(){App.set('talk.agent',agents[(agents.indexOf(agent())+1)%agents.length]);signs()});
+each(['m-a','k-a'],function(i){$(i).addEventListener('change',function(){App.set('talk.with',$(i).value);lists()})});$('m-q').addEventListener('change',function(){App.set('talk.answers',$('m-q').value)});
+$('m-y').addEventListener('change',function(){App.set('talk.tongue',$('m-y').value);signs();if(chat)voice(true)});
+on2('m-n',function(){sheet(false);if(App.fresh()){if(talk)tell('This is a new conversation.');else say('The next Talk about this document starts from nothing.')}});
 on2('k-c',function(){var g=talk;g.at=(g.at+1)%g.parts.length;see(g.parts[g.at].e);signs()});
 on2('k-on',function(){tell('');joining=true;App.join($('k-code').value,agent())});on2('k-open',function(){App.termux('mdink-talk')});on2('k-t',function(){App.termux('mdink-talk')});on2('k-get',function(){App.copy(GET);tell('Copied. Paste it in Termux.')});
 $('k-code').addEventListener('keydown',function(ev){if(ev.key==='Enter'){ev.preventDefault();$('k-on').click()}});
@@ -352,7 +366,7 @@ each($('theme').children,function(b){b.addEventListener('click',function(){theme
 on2('face',function(){hold(function(){face=face==='sans'?'serif':'sans';flag('sans',face==='sans')});App.set('face',face)});on2('src',function(){sheet(false);code()});on2('pr',function(){sheet(false);print1()});
 each([['gl',-1],['gr',1]],function(g){var e=$(g[0]),x=null,w0;e.addEventListener('pointerdown',function(ev){x=ev.clientX;w0=P.getBoundingClientRect();w0=w0.right-w0.left-44;if(e.setPointerCapture)e.setPointerCapture(ev.pointerId)});
  e.addEventListener('pointermove',function(ev){if(x==null)return;var v=Math.round((w0+2*g[1]*(ev.clientX-x))/(size*(face==='sans'?.5:.42)));hold(function(){wide=Math.max(20,Math.min(ALL,v))})});e.addEventListener('pointerup',function(){x=null;keep()});e.addEventListener('pointercancel',function(){x=null})});
-function sheet(yes){$('aa').hidden=!yes;if(yes)fit()}
+function sheet(yes){$('aa').hidden=!yes;if(yes){fit();lists();App.models()}}
 function print1(){if(!doc)return;leave();each(P.querySelectorAll('.tx,pre[data-lang]'),set);W.setTimeout(function(){App.print(doc.title||doc.name)},300)}
 
 // ---- hands
@@ -386,7 +400,7 @@ function goBack(){ // what Back closes first; false: nothing left to close here
 W.on=function(what,x){
  if(what==='opened')show(true);
  else if(what==='followed'){if(ed)leave();if(talk)moved();show(false)}
- else if(what==='talk')answer(x);else if(what==='ear')heard(x);else if(what==='spoke'){if(x.n===speaking){speaking=0;listen();signs()}}else if(what==='code')offered(x);
+ else if(what==='talk')answer(x);else if(what==='ear')heard(x);else if(what==='spoke'){if(x.n===speaking){speaking=0;listen();signs()}}else if(what==='code')offered(x);else if(what==='models')lists();
  else if(what==='home')home();
  else if(what==='night')colours();
  else if(what==='files'){var n=list&&list.files.length,r=doc&&call('around');list=call('files');

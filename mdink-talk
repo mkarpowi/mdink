@@ -7,15 +7,17 @@
   mdink-talk stop    stop it
 
 It answers on this device only (127.0.0.1), and only to an app that knows the code. Claude and Codex get the text that
-mdink sends and nothing else: they are started without tools, in an empty folder. No text is kept or logged here."""
-import hashlib, hmac, json, os, queue, secrets, shutil, signal, socket, subprocess, sys, threading, time
+mdink sends and nothing else: they are started without tools, in an empty folder. Each document has a conversation of its
+own, which Claude Code and Codex keep in their folders on this device, as they do with every other; here only its number is noted."""
+import hashlib, hmac, json, os, queue, re, secrets, shutil, signal, socket, subprocess, sys, threading, time, uuid
 
-VERSION = "2"
+VERSION = "3"
 PORT = int(os.environ.get("MDINK_TALK_PORT") or 8418)
 HOME = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "mdink-talk")
 EMPTY = os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"), "mdink-talk")
 LETTERS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # no 0, O, 1 or I
-AGENTS = ("claude", "codex")
+AGENTS = {"claude": "Claude", "codex": "Codex"}
+MODEL = re.compile(r"[A-Za-z0-9][\w.:/@\[\]-]*")
 APP = "io.github.mkarpowi.mdink"  # the code is for this app alone: any other could say that it opens mdink:// too
 OFF = ("shell_tool", "unified_exec", "apps", "plugins", "hooks", "browser_use", "browser_use_external", "in_app_browser", "computer_use",
        "image_generation", "view_image", "multi_agent", "goals", "memories")
@@ -70,29 +72,138 @@ class Wire:
 
 # ---------------------------------------------------------------- claude and codex
 
+CLAUDE = ["claude", "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--include-partial-messages", "--verbose",
+          "--tools", "", "--safe-mode", "--strict-mcp-config"]
+CODEX = ["codex", "app-server", "-c", 'web_search="disabled"'] + [x for f in OFF for x in ("-c", f"features.{f}=false")]
+HELLO = {"clientInfo": {"name": "mdink-talk", "title": "mdink", "version": VERSION}}
+NOTES, ASKING = threading.Lock(), threading.Lock()
+
+
+def quiet():
+    return dict(os.environ, CLAUDE_CODE_DISABLE_ATTACHMENTS="1")  # or claude would open every file that the text names with an @
+
+
+def noted(name):
+    try:
+        with open(os.path.join(HOME, name), encoding="utf-8") as f:
+            d = json.load(f)
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def note(name, d):
+    try:
+        os.makedirs(HOME, exist_ok=True)
+        p = os.path.join(HOME, name)
+        with open(p + "~", "w", encoding="utf-8") as f:
+            json.dump(d, f)
+        os.replace(p + "~", p)
+    except OSError:
+        pass
+
+
+def talks(doc, **new):
+    """The numbers of the conversations about a document. None as a number forgets it."""
+    with NOTES:
+        d = noted("talks.json")
+        t = d.pop(doc, {})
+        t = {k: v for k, v in dict(t if isinstance(t, dict) else {}, **new).items() if v is not None}
+        if new:
+            if t:
+                d[doc] = t  # the most recent goes last
+            note("talks.json", dict(list(d.items())[-300:]))
+        return t
+
+
+def offers(name):
+    """The models this account can use, as the program itself lists them: (its name for the program, its name for people)."""
+    ask = [{"id": 1, "method": "initialize", "params": HELLO}, {"method": "initialized", "params": {}}, {"id": 2, "method": "model/list", "params": {}}]
+    if name == "claude":
+        ask = [{"type": "control_request", "request_id": "1", "request": {"subtype": "initialize"}}]
+    os.makedirs(EMPTY, exist_ok=True)
+    try:
+        p = subprocess.Popen(CLAUDE + ["--no-session-persistence"] if name == "claude" else CODEX, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                             stderr=subprocess.DEVNULL, cwd=EMPTY, env=quiet(), start_new_session=True)
+    except OSError:
+        return []
+    late = threading.Timer(20, p.kill)
+    late.start()
+    try:
+        p.stdin.write(b"".join(json.dumps(m).encode() + b"\n" for m in ask))
+        p.stdin.flush()
+        for line in p.stdout:
+            d = json.loads(line)
+            if d.get("type") == "control_response":
+                return [(m["value"], m["displayName"]) for m in d["response"]["response"]["models"] if m["value"] != "default" and not m.get("overflow")]
+            if d.get("id") == 2:
+                return [(m["id"], m["displayName"]) for m in d["result"]["data"] if not m.get("hidden")]
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        pass
+    finally:
+        late.cancel()
+        p.kill()
+        p.wait()
+    return []
+
+
+def models():
+    """[(program, its name, [(model, its name), ...]), ...]. They are asked once a day, which takes a few seconds."""
+    names = [a for a in AGENTS if shutil.which(a)]
+    with ASKING:
+        have, got = noted("models.json"), {}
+        team = [threading.Thread(target=lambda a=a: got.__setitem__(a, offers(a))) for a in names if not (have.get(a) and 0 <= time.time() - have[a]["when"] < 86400)]
+        [t.start() for t in team]
+        [t.join() for t in team]
+        have.update({a: {"when": time.time(), "list": l} for a, l in got.items() if l})
+        if any(got.values()):
+            note("models.json", have)
+    plain = {"claude": [("opus", "Opus"), ("sonnet", "Sonnet"), ("haiku", "Haiku")]}  # names that always mean the newest one
+    return [(a, AGENTS[a], [("", "As set in " + ("Claude Code" if a == "claude" else "Codex"))] + list(have.get(a, {}).get("list") or plain.get(a, []))) for a in names]
+
+
+class Refused(OSError):
+    """An answer, but not the one that was hoped for."""
+
+
+class Gone(OSError):
+    """The conversation is not there any more."""
+
+
 class Agent:
-    """A conversation with one of them. It has no tools: it cannot run anything, and it cannot open files."""
+    """A conversation with one of them. It has no tools: it cannot run anything, and it cannot open files.
+    who: the program, the model, whether to think longer, and the document. A conversation about a document is kept; back: the one to go on with."""
     alive, over = set(), False
 
-    def __init__(self, name, rules):
-        self.name, self.rules, self.count, self.thread, self.fresh = name, rules, 0, None, True
+    def __init__(self, who, rules):
+        name, model, careful, doc = who
+        self.who, self.name, self.model, self.rules, self.count, self.fresh, self.busy = who, name, model, rules, 0, True, False
+        self.effort, self.doc = "high" if careful else "low", doc
+        self.id = talks(doc).get(name) if doc else None
+        self.back = bool(self.id)
         os.makedirs(EMPTY, exist_ok=True)
         if name == "claude":
-            cmd = ["claude", "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--include-partial-messages", "--verbose",
-                   "--tools", "", "--safe-mode", "--strict-mcp-config", "--no-session-persistence", "--effort", "low", "--system-prompt", rules]
+            self.id = self.id or str(uuid.uuid4())
+            kept = ["--no-session-persistence"] if not doc else ["--resume" if self.back else "--session-id", self.id]
+            cmd = CLAUDE + kept + ["--effort", self.effort, "--system-prompt", rules] + (["--model", model] if model else [])
         else:
-            cmd = ["codex", "app-server", "-c", 'web_search="disabled"'] + [x for f in OFF for x in ("-c", f"features.{f}=false")]
-        quiet = dict(os.environ, CLAUDE_CODE_DISABLE_ATTACHMENTS="1")  # or claude would open every file that the text names with an @
-        self.p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, cwd=EMPTY, env=quiet, start_new_session=True)
+            cmd = CODEX
+        self.p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, cwd=EMPTY, env=quiet(), start_new_session=True)
         Agent.alive.add(self)
 
     def greet(self):
         if self.fresh and self.name == "codex":
-            self.call("initialize", {"clientInfo": {"name": "mdink-talk", "title": "mdink", "version": VERSION}})
+            self.call("initialize", HELLO)
             self.say({"method": "initialized", "params": {}})
             servers = self.call("config/read", {"includeLayers": False, "cwd": EMPTY})["config"].get("mcp_servers") or {}  # these bring tools too
-            self.thread = self.call("thread/start", {"cwd": EMPTY, "sandbox": "read-only", "approvalPolicy": "never", "ephemeral": True, "baseInstructions": self.rules,
-                                                     "config": {"mcp_servers": {s: {"enabled": False} for s in servers}}})["thread"]["id"]
+            how = {"cwd": EMPTY, "sandbox": "read-only", "approvalPolicy": "never", "baseInstructions": self.rules, "config": {"mcp_servers": {s: {"enabled": False} for s in servers}}}
+            if self.model:
+                how["model"] = self.model
+            try:
+                got = self.call("thread/resume", dict(how, threadId=self.id)) if self.back else None
+            except Refused:
+                got, self.back = None, False
+            self.id = (got or self.call("thread/start", how if self.doc else dict(how, ephemeral=True)))["thread"]["id"]
         self.fresh = False
 
     def say(self, m):
@@ -112,7 +223,7 @@ class Agent:
             d = self.hear()
             if d.get("id") == self.count and "method" not in d:
                 if "result" not in d:
-                    raise OSError(str(d.get("error", {}).get("message", "codex refused")))
+                    raise Refused(str(d.get("error", {}).get("message", "codex refused")))
                 return d["result"]
 
     def ask(self, text):
@@ -121,14 +232,15 @@ class Agent:
         if self.name == "claude":
             self.say({"type": "user", "message": {"role": "user", "content": " " + text if text.startswith("/") else text}})  # or it would be a command
         else:
-            self.call("turn/start", {"threadId": self.thread, "input": [{"type": "text", "text": text}], "effort": "low"})
+            self.call("turn/start", {"threadId": self.id, "input": [{"type": "text", "text": text}], "effort": self.effort})
         while True:
             d = self.hear()
             if self.name == "claude":
                 part = d.get("event", {}).get("delta", {}).get("text", "") if d.get("type") == "stream_event" else ""
                 if d.get("type") == "result":
                     if d.get("is_error"):
-                        raise OSError(str(d.get("result") or "claude could not answer"))
+                        why = str(d.get("result") or " ".join(map(str, d.get("errors") or [])) or "claude could not answer")
+                        raise (Gone if self.back and "No conversation found" in why else OSError)(why)
                     return
             else:
                 part = d["params"].get("delta", "") if d.get("method") == "item/agentMessage/delta" else ""
@@ -139,7 +251,14 @@ class Agent:
             if part:
                 yield part
 
-    def close(self):
+    def close(self, now=False):
+        """Between answers it may finish writing down what was said; in the middle of one it has to stop at once."""
+        try:
+            if not self.busy and not now:
+                self.p.stdin.close()
+                self.p.wait(5)
+        except (OSError, subprocess.SubprocessError):
+            pass
         Agent.alive.discard(self)
         try:
             os.killpg(self.p.pid, signal.SIGKILL)  # with whatever it started
@@ -155,6 +274,7 @@ class Talk:
     """One mdink, from its first message to its last."""
     def __init__(self, sock, secret):
         self.wire, self.secret, self.lock, self.todo, self.turn, self.agent = Wire(sock), secret, threading.Lock(), queue.Queue(), 0, None
+        self.leaving = None
 
     def run(self):
         w = self.wire
@@ -173,11 +293,13 @@ class Talk:
                 if m.get("do") == "quit":
                     Agent.over = True
                     for a in list(Agent.alive):
-                        a.close()
+                        a.close(True)
                     w.say(bye=True)
                     os._exit(0)
                 if m.get("do") == "stop":
                     self.stop()
+                elif m.get("do") == "models":
+                    threading.Thread(target=self.offer, daemon=True).start()
                 elif m.get("do") in ("warm", "ask") and m.get("agent") in AGENTS:
                     self.todo.put((self.turn, m))
         except (OSError, EOFError, ValueError, AttributeError):
@@ -192,7 +314,15 @@ class Talk:
             self.turn += 1
             old, self.agent = self.agent, None
         if old:
-            old.close()
+            self.leaving = threading.Thread(target=old.close, daemon=True)
+            self.leaving.start()
+
+    def offer(self):
+        l = json.dumps(models())
+        try:
+            self.wire.say(models=l)
+        except OSError:
+            pass  # it has hung up meanwhile
 
     def work(self):
         while True:
@@ -205,19 +335,42 @@ class Talk:
                 with self.lock:
                     if turn != self.turn:
                         continue
-                    old = self.agent
-                    if old and (old.name != m["agent"] or old.p.poll() is not None):
+                    model, doc = str(m.get("model") or ""), str(m.get("doc") or "")[:64]
+                    who, old = (m["agent"], model if MODEL.fullmatch(model) else "", bool(m.get("careful")), doc), self.agent
+                    if old and (old.who != who or old.p.poll() is not None or m.get("fresh")):
+                        self.agent = None
                         old.close()
                         old = None
-                    agent = self.agent = old or Agent(m["agent"], str(m.get("rules") or ""))
+                    if m.get("fresh") and doc:
+                        talks(doc, claude=None, codex=None)
+                    if not old and self.leaving:  # it may still be writing down what was said
+                        self.leaving.join(6)
+                    agent = self.agent = old or Agent(who, str(m.get("rules") or ""))
                 if m["do"] == "warm":
                     agent.greet()
                     continue
-                if not old and m.get("all") is False:  # the one that knew the text is gone (Android ends idle programs): mdink tells this one everything
+                agent.greet()
+                if not old and m.get("all") is False and not agent.back:  # the one that knew the text is gone (Android ends idle programs): mdink tells this one everything
                     self.wire.say(id=m["id"], again=True)
                     continue
-                for part in agent.ask(str(m["text"])):
-                    self.wire.say(id=m["id"], reply=part)
+                text = str(m["text"])
+                if agent.back and m.get("all"):
+                    text = "They come back to this document with what they have marked now." + {True: " They kept your last revision.", False: " They did not keep your last revision."}.get(m.get("kept"), "") + "\n\n" + text
+                if agent.doc:
+                    talks(agent.doc, **{agent.name: agent.id})
+                agent.busy = True
+                try:
+                    for part in agent.ask(text):
+                        self.wire.say(id=m["id"], reply=part)
+                except Gone:  # its program has tidied up: a new conversation, which has to hear everything
+                    talks(agent.doc, **{agent.name: None})
+                    with self.lock:
+                        if self.agent is agent:
+                            self.agent = None
+                    agent.close()
+                    self.wire.say(id=m["id"], again=True)
+                    continue
+                agent.busy = False
                 self.wire.say(id=m["id"], done=True, why="")
             except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
                 with self.lock:

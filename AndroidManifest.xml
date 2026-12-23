@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="io.github.mkarpowi.mdink" android:versionCode="6" android:versionName="0.1.5">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="io.github.mkarpowi.mdink" android:versionCode="7" android:versionName="0.1.6">
     <!-- Files only when they are picked or handed over. The rest is for Talk alone: Android asks for the internet permission even to reach
          another app on the same device (mdink-talk, at 127.0.0.1), and mdink goes nowhere else; the microphone is asked for when voice is switched on. -->
     <uses-permission android:name="android.permission.INTERNET"/>
