@@ -128,6 +128,23 @@ final class Doc {
         return true;
     }
 
+    /** Like replace, but line for line: only the lines that differ are touched, and the rest keep their endings. */
+    boolean put(int a, int z, String old, String text) {
+        if (a < 0 || z >= lines.size() || a > z || !source(a, z).equals(old)) return false;
+        String[] o = old.split("\n", -1), n = text.replace("\r\n", "\n").replace('\r', '\n').split("\n", -1);
+        int p = 0, q = 0;
+        while (p < o.length && p < n.length && o[p].equals(n[p])) p++;
+        while (q < o.length - p && q < n.length - p && o[o.length - 1 - q].equals(n[n.length - 1 - q])) q++;
+        if (p == o.length && p == n.length) return true;
+        if (z == lines.size() - 1 && q == 0 && p == n.length) p--;  // the end of the file is cut off: the line before it is now the last, and has no ending
+        boolean last = z == lines.size() - 1 && q == 0;
+        List<String> in = new ArrayList<>();
+        for (int i = p; i < n.length - q; i++) in.add(n[i] + (last && i == n.length - 1 ? "" : i < o.length && o[i].equals(n[i]) && lines.get(a + i).length() > n[i].length() ? lines.get(a + i).substring(n[i].length()) : nl));
+        if (last && p == o.length) { p--; in.add(0, o[p] + nl); }  // something follows what was the last line
+        change(a + p, o.length - p - q, in);
+        return true;
+    }
+
     /** A new piece after line a (-1: at the top), with an empty line on either side. Returns the line where it starts. */
     int insert(int a, String text) {
         List<String> in = new ArrayList<>();

@@ -12,9 +12,10 @@ Nd.prototype={
  addEventListener:function(k,f){(this.ons[k]=this.ons[k]||[]).push(f)},
  fire:function(k,ev){ev=ev||{};ev.type=k;ev.target=ev.target||this;ev.stopped=false;ev.preventDefault=function(){ev.stopped=true};ev.stopPropagation=function(){ev.end=true};var n=this;while(n){(n.ons[k]||[]).slice().forEach(function(f){f(ev)});if(ev.end)break;n=n.parentNode}return ev},
  dispatchEvent:function(ev){this.fire(ev.type)},
+ click:function(){this.fire('click')},cloneNode:function(){var n=new Nd(this.nodeType,this.tag),k;n.data=this.data;for(k in this.attr)n.attr[k]=this.attr[k];this.childNodes.forEach(function(c){n.appendChild(c.cloneNode())});return n},
  cut:function(){var p=this.parentNode;if(!p)return;p.childNodes.splice(p.childNodes.indexOf(this),1);this.parentNode=null;var n=ACTIVE;while(n&&n!==this)n=n.parentNode;if(n)ACTIVE=null},
  appendChild:function(e){return this.insertBefore(e,null)},
- insertBefore:function(e,at){if(e===at)return e;e.cut();var i=at?this.childNodes.indexOf(at):this.childNodes.length;if(i<0)throw new Error('insertBefore: not a child');this.childNodes.splice(i,0,e);e.parentNode=this;if(e.tag==='script'&&e.src)SCRIPTS.push(e);return e},
+ insertBefore:function(e,at){var me=this;if(e.nodeType===11){e.childNodes.slice().forEach(function(c){me.insertBefore(c,at)});return e}if(e===at)return e;e.cut();var i=at?this.childNodes.indexOf(at):this.childNodes.length;if(i<0)throw new Error('insertBefore: not a child');this.childNodes.splice(i,0,e);e.parentNode=this;if(e.tag==='script'&&e.src)SCRIPTS.push(e);return e},
  removeChild:function(e){if(e.parentNode!==this)throw new Error('removeChild: not a child');e.cut();return e},
  contains:function(e){while(e&&e!==this)e=e.parentNode;return !!e},
  is:function(sel){var m=/^([a-z0-9]*)((?:\.[\w-]+|\[[\w-]+\]|:not\([^)]*\))*)$/.exec(sel),me=this;if(!m)throw new Error('selector '+sel);if(this.nodeType!==1||m[1]&&m[1]!==this.tag)return false;
@@ -32,6 +33,7 @@ Nd.prototype={
 function prop(k,get,put){Object.defineProperty(Nd.prototype,k,{get:get,set:put,configurable:true})}
 prop('children',function(){return this.childNodes.filter(function(c){return c.nodeType===1})});prop('firstChild',function(){return this.childNodes[0]||null});prop('length',function(){return this.data.length});
 prop('nextSibling',function(){var p=this.parentNode;return p&&p.childNodes[p.childNodes.indexOf(this)+1]||null});
+prop('lastChild',function(){return this.childNodes[this.childNodes.length-1]||null});prop('previousSibling',function(){var p=this.parentNode;return p&&p.childNodes[p.childNodes.indexOf(this)-1]||null});
 prop('className',function(){return this.attr['class']||''},function(v){this.attr['class']=v});prop('id',function(){return this.attr.id||''},function(v){this.attr.id=v});
 prop('hidden',function(){return 'hidden' in this.attr},function(v){if(v)this.attr.hidden='';else delete this.attr.hidden});
 prop('classList',function(){var e=this;return{contains:function(c){return words(e).indexOf(c)>=0},add:function(c){if(words(e).indexOf(c)<0)e.attr['class']=words(e).concat(c).join(' ')},remove:function(c){e.attr['class']=words(e).filter(function(x){return x!==c}).join(' ')}}});
@@ -62,6 +64,12 @@ document.caretRangeFromPoint=function(){return document.at?{startContainer:docum
 window.innerWidth=W0;window.innerHeight=H0;window.pageYOffset=0;window.Event=Event;
 window.scrollTo=function(x,y){window.pageYOffset=Math.max(0,y);wfire('scroll')};window.scrollBy=function(x,y){window.scrollTo(0,window.pageYOffset+y)};window.ons={};window.addEventListener=function(k,f){(window.ons[k]=window.ons[k]||[]).push(f)};function wfire(k){(window.ons[k]||[]).forEach(function(f){f({})})}
 window.setTimeout=function(f,ms){f={f:f,id:++LAST};TIMERS.push(f);return LAST};window.clearTimeout=function(i){TIMERS=TIMERS.filter(function(f){return f.id!==i})};window.getSelection=function(){return window.SEL||''};
+// marks words on the page, from one text to another, as a finger would
+function marks(a,i,z,j){window.SEL={rangeCount:1,isCollapsed:false,toString:function(){return 'marked'},removeAllRanges:function(){unmark()},getRangeAt:function(){return{startContainer:a,startOffset:i,endContainer:z,endOffset:j,cloneRange:function(){return this},
+ cloneContents:function(){var f=new Nd(11),on=false,top=a;while(top.parentNode&&!(top.id==='p'))top=top.parentNode;var many=top.childNodes.filter(function(c){return holds(c,a)})[0]!==top.childNodes.filter(function(c){return holds(c,z)})[0];
+  top.childNodes.forEach(function(c){if(holds(c,a))on=true;if(on){var k=c.cloneNode(),l=[],m=[];c.all(function(x){l.push(x)});k.all(function(x){m.push(x)});l.forEach(function(x,n){if(x===z)m[n].data=m[n].data.slice(0,j);if(x===a)m[n].data=m[n].data.slice(i);if(x.nodeType===3&&!many&&(l.indexOf(x)<l.indexOf(a)||l.indexOf(x)>l.indexOf(z)))m[n].data=''});f.appendChild(k)}if(holds(c,z))on=false});return f}}}};document.fire('selectionchange')}
+function holds(e,n){while(n&&n!==e)n=n.parentNode;return !!n}
+function unmark(){window.SEL='';document.fire('selectionchange')}
 function Event(t){this.type=t}
 var LOADED=[];
 function tick(){var i,t;for(i=0;i<6;i++){t=TIMERS;TIMERS=[];t.forEach(function(x){x.f()});t=SCRIPTS;SCRIPTS=[];t.forEach(function(s){if(LOADED.indexOf(s.src)>=0)throw new Error('loaded twice: '+s.src);LOADED.push(s.src);

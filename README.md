@@ -8,17 +8,32 @@ Reads and writes Markdown on Android phones, foldables and tablets. It opens as 
 - Open a folder: every note is listed by the title in its header, with search, an outline, and the previous and next note one tap away.
 - Three text sizes for hand and three for desk, size and width by hand, paper, white and night; kept separately for each kind of screen.
 - Changes are written when you save. Until then they are kept inside the app. If another program changes the file, the page follows, or asks.
-- No permissions, not even the internet. Files that are not UTF-8 can be read but not changed.
+- Files that are not UTF-8 can be read but not changed.
+- Talk about a passage, or the whole file, with Claude or Codex, and see the text change as you speak or type.
 
-Keys: Ctrl+S save, Ctrl+E write, Ctrl+F find, Ctrl+O open, Ctrl+N new, Ctrl+/ whole Markdown, Ctrl+B and Ctrl+I, Ctrl+Z and Ctrl+Y, Ctrl+P print, Ctrl+\ side panel, Ctrl+plus and minus size, Alt+left and right width, Alt+up and down the note before and after.
+## Talk
+
+Mark a passage and tap **Talk**, or tap the speech bubble for the whole file. Say what should change, or just ask. The changes appear in their place, old words struck through and new ones marked; go on talking until it is right, then **Keep it** (one step to undo) or **Go back**. Nothing reaches the text before that.
+
+It uses the `claude` or `codex` program that you are signed in to in Termux on the same device, so there is no key to enter. Once:
+
+    mkdir -p ~/.local/bin && curl -fsSL https://raw.githubusercontent.com/mkarpowi/mdink/main/mdink-talk -o ~/.local/bin/mdink-talk && chmod +x ~/.local/bin/mdink-talk
+
+Then run `mdink-talk` whenever you want to talk, and leave Termux open. It opens mdink and connects it. `mdink-talk code` shows the code to enter by hand, `new` makes another, `stop` ends it. It needs Python 3.
+
+By voice: tap **Voice** and speak. "Keep it", "go back", "read it", "mute" and "stop" are for mdink itself; the microphone button turns it off at once.
+
+What goes where: the marked passage and, for context, the note it is in go to mdink-talk on this device, and from there to Anthropic or OpenAI, under your own account. mdink itself makes no other connection. Android asks for the internet permission even for one inside the device; the page and the documents are kept off the network. The two sides prove to each other that they know the code before any text is sent. The agents are started without tools. Speech is turned into text by the device's own speech service, which may be an online one.
+
+Keys: Ctrl+S save, Ctrl+E write, Ctrl+F find, Ctrl+O open, Ctrl+N new, Ctrl+/ whole Markdown, Ctrl+B and Ctrl+I, Ctrl+Z and Ctrl+Y, Ctrl+K talk, Ctrl+Enter keep, Ctrl+M microphone, Ctrl+P print, Ctrl+\ side panel, Ctrl+plus and minus size, Alt+left and right width, Alt+up and down the note before and after.
 
 ## Build and test
 
     ANDROID_JAR=/path/to/android-33/android.jar ./build.sh     # makes out/mdink.apk
     tests/run.sh OUT [list-of-markdown-files]                   # the core, on a JDK
-    tests/page.sh OUT t_read.js                                 # the page, in mutool; also t_write.js, t_fix.js, t_random.js, t_real.js
+    tests/page.sh OUT t_read.js                                 # the page, in mutool; also t_write.js, t_talk.js, t_fix.js, t_random.js, t_real.js
 
-`src/` holds the core in plain Java (`Markdown`, `Doc`, `Core`) and the Android layer (`Main`); `assets/` holds the page. The first build makes a signing key in `~/.config/mdink`. Keep a copy of it: Android only installs an update signed with the same key.
+`src/` holds the core in plain Java (`Markdown`, `Doc`, `Core`, `Talk`, `Pipe`, `Diff`) and the Android layer (`Main`, `Voice`); `assets/` holds the page. The first build makes a signing key in `~/.config/mdink`. Keep a copy of it: Android only installs an update signed with the same key.
 
 ## Licence
 

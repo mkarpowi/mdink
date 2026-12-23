@@ -320,6 +320,51 @@ final class Core {
 
     private static String no(String why) { return Json.of("no", why); }
 
+    // ---- for talking about the text
+
+    /** Whole pieces of the document, or all of it, as they stood at one moment. */
+    static final class Passage {
+        int a, z; boolean whole; String id, text, title, all, before, after; List<Markdown.Block> blocks = new ArrayList<>();
+    }
+
+    /** The pieces that lines a to z touch; everything if a is below 0. Null if there is nothing that could be changed. */
+    synchronized Passage passage(int a, int z) {
+        if (doc == null || doc.foreign) return null;
+        Passage p = new Passage();
+        p.all = doc.source(0, doc.size() - 1); p.id = at.id; p.whole = a < 0;
+        List<Markdown.Block> all = Markdown.page(p.all, Markdown.Links.NONE).blocks;
+        p.a = a < 0 ? 0 : Math.min(a, doc.size() - 1); p.z = a < 0 ? doc.size() - 1 : Math.max(p.a, Math.min(z, doc.size() - 1));
+        for (Markdown.Block b : all) if (b.start <= p.z && b.end >= p.a) { p.a = Math.min(p.a, b.start); p.z = Math.max(p.z, b.end); }
+        for (Markdown.Block b : all) if (b.start <= p.z && b.end >= p.a) p.blocks.add(b);
+        p.text = doc.source(p.a, p.z);
+        p.title = Markdown.title(p.all); if (p.title.isEmpty()) p.title = at.name;
+        p.before = p.a == 0 ? "" : doc.source(Math.max(0, p.a - 60), p.a - 1); if (p.before.length() > 1500) p.before = p.before.substring(p.before.length() - 1500);
+        p.after = p.z == doc.size() - 1 ? "" : doc.source(p.z + 1, Math.min(doc.size() - 1, p.z + 40)); if (p.after.length() > 1000) p.after = p.after.substring(0, 1000);
+        return p;
+    }
+
+    /** The same passage in the document of now, where it stood or in the one other place that reads like it; or null. */
+    synchronized Passage find(Passage p) {
+        if (doc == null || !at.id.equals(p.id)) return null;
+        int n = p.z - p.a, a = -1;
+        if (p.whole) a = n == doc.size() - 1 && doc.source(0, n).equals(p.text) ? 0 : -1;
+        else if (doc.source(p.a, p.z).equals(p.text) && p.z < doc.size()) a = p.a;
+        else for (int i = 0; i + n < doc.size(); i++) if (doc.source(i, i).equals(p.blocks.isEmpty() ? null : first(p.text)) && doc.source(i, i + n).equals(p.text)) { if (a >= 0) return null; a = i; }
+        if (a < 0) return null;
+        Passage q = passage(p.whole ? -1 : a, a + n);
+        return q != null && q.a == a && q.z == a + n ? q : null;
+    }
+
+    private static String first(String s) { int i = s.indexOf('\n'); return i < 0 ? s : s.substring(0, i); }
+
+    /** Puts what has been agreed in the passage's place, as one step that can be undone. */
+    synchronized String keep(Passage p, String text) {
+        Passage q = find(p);
+        if (q == null || !doc.put(q.a, q.z, q.text, text)) return no("This passage was changed by something else meanwhile, so the new text does not fit any more");
+        changed();
+        return page();
+    }
+
     // ---- saving
 
     private File unsaved(String id) { return new File(dir, "unsaved/" + (id.startsWith(LOST) ? id.substring(LOST.length()).replaceAll("[^0-9a-f]", "") : hash(id))); }

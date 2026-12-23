@@ -5,6 +5,8 @@ import android.app.ActivityManager;
 import android.app.AlertDialog;
 import android.app.ApplicationExitInfo;
 import android.content.ActivityNotFoundException;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.ContentResolver;
 import android.content.Context;
 import android.content.DialogInterface;
@@ -20,6 +22,7 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
+import android.os.LocaleList;
 import android.os.Looper;
 import android.os.ParcelFileDescriptor;
 import android.os.Process;
@@ -65,6 +68,7 @@ public final class Main extends Activity {
     private static final String HOST = "appassets.androidplatform.net";  // set aside by Google for pages inside an app; never on the network
     private static final int RW = Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION;
     private static Core core;  // one for as long as the app lives, whatever happens to its window
+    private static Talk talk;
     private static volatile Main now;
 
     private final Handler hand = new Handler(Looper.getMainLooper());
@@ -73,6 +77,7 @@ public final class Main extends Activity {
     private WebView web;
     private boolean ready;
     private long walked;
+    private Voice voice;
 
     @Override protected void onCreate(Bundle old) {
         super.onCreate(old);
@@ -80,8 +85,10 @@ public final class Main extends Activity {
         boolean first = core == null;
         if (first) {
             Executor io = Executors.newSingleThreadExecutor(), slow = Executors.newSingleThreadExecutor();
-            core = new Core(new File(getFilesDir(), "mdink"), new Files(getApplicationContext()), new Core.Out() { @Override public void event(String name, String json) { relay(name, json); } }, io, slow);
+            core = new Core(new File(getFilesDir(), "mdink"), new Files(getApplicationContext()), OUT, io, slow);
+            talk = new Talk(core, OUT, Pipe.dial(Pipe.PORT), Executors.newSingleThreadExecutor());
         }
+        voice = new Voice(this, OUT);
         getWindow().setDecorFitsSystemWindows(false);
         root = new FrameLayout(this);
         root.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() { @Override public WindowInsets onApplyWindowInsets(View v, WindowInsets w) {
@@ -95,6 +102,7 @@ public final class Main extends Activity {
         s.setAllowFileAccess(false);
         s.setAllowContentAccess(false);
         s.setGeolocationEnabled(false);
+        s.setBlockNetworkLoads(true);  // the permission is for mdink-talk alone; a document must never reach the network
         s.setTextZoom(100);  // the page has its own sizes
         web.setBackgroundColor(Color.TRANSPARENT);
         web.addJavascriptInterface(new Bridge(), "App");
@@ -120,6 +128,17 @@ public final class Main extends Activity {
         else if (!last.isEmpty()) core.open(last, true);
         else tell("home", "null");
         if (!first && !core.get("folder").isEmpty()) tell("files", "null");
+        if (!again) code(i);
+    }
+
+    private static final Core.Out OUT = new Core.Out() { @Override public void event(String name, String json) { relay(name, json); } };
+
+    /** mdink-talk hands over its code. Any app could do that, so the page asks before it connects, unless it knows the code already. */
+    private void code(Intent i) {
+        Uri u = Intent.ACTION_VIEW.equals(i.getAction()) ? i.getData() : null;
+        if (u == null || !"mdink".equals(u.getScheme()) || !"talk".equals(u.getHost())) return;
+        String c = Talk.clean(u.getQueryParameter("code"));
+        if (c.length() == 16) tell("code", Json.of("code", c, "known", c.equals(core.get("talk.code"))));
     }
 
     // ---- when something goes wrong, it should be possible to say what
@@ -134,7 +153,7 @@ public final class Main extends Activity {
 
     private String health() {
         PackageInfo v = WebView.getCurrentWebViewPackage();
-        StringBuilder b = new StringBuilder("mdink 0.1.3 on Android " + Build.VERSION.RELEASE + ", " + Build.MODEL + ", WebView " + (v == null ? "none" : v.versionName) + "\n");
+        StringBuilder b = new StringBuilder("mdink 0.1.4 on Android " + Build.VERSION.RELEASE + ", " + Build.MODEL + ", WebView " + (v == null ? "none" : v.versionName) + "\n");
         synchronized (TROUBLE) { for (String t : TROUBLE) b.append("- ").append(t).append('\n'); }
         for (ApplicationExitInfo x : getSystemService(ActivityManager.class).getHistoricalProcessExitReasons(getPackageName(), 0, 5))
             if (x.getReason() == ApplicationExitInfo.REASON_ANR || x.getReason() == ApplicationExitInfo.REASON_CRASH || x.getReason() == ApplicationExitInfo.REASON_CRASH_NATIVE) b.append("- ").append(new java.util.Date(x.getTimestamp())).append(": ").append(x.getDescription()).append('\n');
@@ -164,6 +183,7 @@ public final class Main extends Activity {
     @Override protected void onNewIntent(final Intent i) {
         super.onNewIntent(i);
         setIntent(i);
+        code(i);
         final Uri u = given(i);
         if (u != null) leaving(new Runnable() { @Override public void run() { open(u, i.getFlags(), false); } });
     }
@@ -197,8 +217,13 @@ public final class Main extends Activity {
         if (now == this) now = null;
         hand.removeCallbacksAndMessages(null);
         ready = false;
+        voice.close();
         if (web != null) { root.removeView(web); web.destroy(); web = null; }
         super.onDestroy();
+    }
+
+    @Override public void onRequestPermissionsResult(int what, String[] names, int[] said) {
+        if (what == Voice.ASK) voice.asked(said.length > 0 && said[0] == PackageManager.PERMISSION_GRANTED);
     }
 
     @Override public void onConfigurationChanged(Configuration c) {
@@ -230,7 +255,7 @@ public final class Main extends Activity {
         if (w != null) w.setSystemBarsAppearance(dark ? 0 : bars, bars);
     }
 
-    private void ask(Intent i, int what) {
+    private void choose(Intent i, int what) {
         try { startActivityForResult(i, what); } catch (ActivityNotFoundException e) { tell("problem", Json.quote("This device has no file picker")); }
     }
 
@@ -279,6 +304,42 @@ public final class Main extends Activity {
         @JavascriptInterface public boolean night() { return Main.this.night(); }
         @JavascriptInterface public void oops(String what) { trouble(what); }
 
+        // talking about the text
+        @JavascriptInterface public String talk(int a, int z, String focus, String who) { return talk.begin(a, z, focus, who); }
+        @JavascriptInterface public String ask(String text, String who) { return talk.ask(text, who); }
+        @JavascriptInterface public String hush() { return talk.hush(); }
+        @JavascriptInterface public String keep() { return talk.keep(); }
+        @JavascriptInterface public String where() { return talk.where(); }
+        @JavascriptInterface public String now() { return talk.text(); }
+        @JavascriptInterface public void join(String code, String who) { talk.join(code, who); }
+        @JavascriptInterface public boolean ears() { return voice.can(); }
+        @JavascriptInterface public void listen(final String lang, final int n) { hand.post(new Runnable() { @Override public void run() { voice.listen(lang, n); } }); }
+        @JavascriptInterface public void deaf() { hand.post(new Runnable() { @Override public void run() { voice.deaf(); } }); }
+        @JavascriptInterface public void speak(final String text, final String lang, final int n) { hand.post(new Runnable() { @Override public void run() { voice.speak(text, lang, n); } }); }
+        @JavascriptInterface public void quiet() { hand.post(new Runnable() { @Override public void run() { voice.quiet(); } }); }
+
+        /** The languages this device is set to, and English. */
+        @JavascriptInterface public String tongues() {
+            LocaleList l = getResources().getConfiguration().getLocales();
+            StringBuilder b = new StringBuilder();
+            for (int i = 0; i <= l.size(); i++) {
+                Locale x = i < l.size() ? l.get(i) : Locale.US;
+                if (!("," + b).contains("," + x.getLanguage() + "-")) b.append(b.length() > 0 ? "," : "").append(x.getLanguage()).append('-').append(x.getCountry().isEmpty() ? x.getLanguage().toUpperCase(Locale.ROOT) : x.getCountry());
+            }
+            return b.toString();
+        }
+
+        @JavascriptInterface public void copy(final String text) { hand.post(new Runnable() { @Override public void run() { getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("mdink", text)); } }); }
+
+        /** Opens Termux, with a command ready to be pasted. */
+        @JavascriptInterface public void termux(final String command) {
+            copy(command);
+            hand.post(new Runnable() { @Override public void run() {
+                Intent i = getPackageManager().getLaunchIntentForPackage("com.termux");
+                if (i != null) startActivity(i); else tell("problem", Json.quote("Termux is not on this device. It is on F-Droid and on GitHub"));
+            } });
+        }
+
         @JavascriptInterface public String notices() {
             try (InputStream i = getAssets().open("notices.txt")) { return health() + "\n" + new String(all(i, 0), StandardCharsets.UTF_8); } catch (IOException e) { return health(); }
         }
@@ -296,18 +357,18 @@ public final class Main extends Activity {
 
         @JavascriptInterface public void pick() {
             hand.post(new Runnable() { @Override public void run() {
-                ask(near(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*").putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"text/*", "application/octet-stream"})), FILE);
+                choose(near(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*").putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"text/*", "application/octet-stream"})), FILE);
             } });
         }
 
-        @JavascriptInterface public void pickFolder() { hand.post(new Runnable() { @Override public void run() { ask(near(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)), FOLDER); } }); }
+        @JavascriptInterface public void pickFolder() { hand.post(new Runnable() { @Override public void run() { choose(near(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)), FOLDER); } }); }
 
         /** With a name: a copy of the open document. Without: a new, empty note. */
         @JavascriptInterface public void create(final String name) {
             core.set("making", name.isEmpty() ? "" : core.id());
             core.flush();
             hand.post(new Runnable() { @Override public void run() {
-                ask(near(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("text/markdown").putExtra(Intent.EXTRA_TITLE, name.isEmpty() ? "note.md" : name)), MAKE);
+                choose(near(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("text/markdown").putExtra(Intent.EXTRA_TITLE, name.isEmpty() ? "note.md" : name)), MAKE);
             } });
         }
 

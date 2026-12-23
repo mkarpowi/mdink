@@ -43,28 +43,32 @@ function ready(e){each(e.querySelectorAll('.tx,pre[data-lang]'),near)}
 function piece(k,kd){
  var e=els[k];if(!e){e=els[k]=make('div',kd);e.innerHTML=html[k];ready(e)}return e}
 function draw(r){
- var want=[],i,b,e,at,put=!ed,k;if(!r)return;
+ var want=[],i,b,e,at,put=!ed,k,v;if(!r)return;
  for(k in r.html)html[k]=r.html[k];doc=r;heads=r.heads;
  if(r.math)need('math');if(r.code)need('code');
+ v=talk?talk.parts.slice():[];
  for(i=0;i<r.blocks.length;i++){b=r.blocks[i];
+  while(v.length&&(v[0].z<v[0].a?b[1]>=v[0].a:b[1]>v[0].z))want.push(v.shift().e);
+  if(v.length&&b[2]>=v[0].a&&b[1]<=v[0].z)continue; // its new words are shown instead
   if(ed&&!put&&(ed.fresh?b[1]>ed.after:b[1]>ed.z||b[2]>=ed.a)){want.push(ed.e);put=true}
   if(ed&&!ed.fresh&&b[2]>=ed.a&&b[1]<=ed.z)continue; // its text is open
   e=piece(b[0],b[3]);e.b=b;want.push(e)}
- if(!put)want.push(ed.e);
+ if(!put)want.push(ed.e);each(v,function(x){want.push(x.e)});
  function off(){e=at.nextSibling;P.removeChild(at);at=e}
  at=P.firstChild;while(at)if(want.indexOf(at)<0)off();else at=at.nextSibling;
  at=P.firstChild;
  for(i=0;i<want.length;i++){if(ed&&want[i]===ed.e&&ed.e.parentNode===P)while(at!==ed.e)off(); // it stays, the others go round it: moved, it would lose the keyboard
   if(want[i]===at)at=at.nextSibling;else P.insertBefore(want[i],at)}
  for(k in els)if(els[k].parentNode!==P)delete els[k];
+ if(talk||barred){barred=!!talk&&!talk.whole;each(P.children,function(e){e.classList[barred&&e.b&&e.b[1]>=talk.a&&e.b[2]<=talk.z?'add':'remove']('in')})}
  bar();if(tab==='heads')side()}
 function bar(){
- var d=doc;$('t').textContent=d?(d.dirty?'• ':'')+(d.name||''):'';$('sv').hidden=!(d&&d.dirty);$('pen').disabled=!d||d.foreign;
- each(['b-find','pen'],function(i){$(i).hidden=!d});each($('kit').children,function(b){var k=b.getAttribute('data-k');if(k==='u')b.disabled=!d||!d.undo&&!(ed&&ed.t.value!==ed.old);if(k==='r')b.disabled=!d||!d.redo})}
+ var d=doc;$('t').textContent=d?(d.dirty?'• ':'')+(d.name||''):'';$('sv').hidden=!(d&&d.dirty);$('pen').disabled=$('b-talk').disabled=!d||d.foreign;if(talk)$('pen').disabled=true;
+ each(['b-find','pen','b-talk'],function(i){$(i).hidden=!d});each($('kit').children,function(b){var k=b.getAttribute('data-k');if(k==='u')b.disabled=!d||!d.undo&&!(ed&&ed.t.value!==ed.old);if(k==='r')b.disabled=!d||!d.redo})}
 function show(first){ // another document, or the same one read again
  var r=call('page',!!first),i,b,n;if(!r){home();return}if(!first&&doc&&r.id!==doc.id){show(true);return}
  $('home').hidden=true;P.hidden=$('end').hidden=false;
- if(first){say('');ed=null;flag('open',false);html={};els={};P.innerHTML='';write(false);find(false)}
+ if(first){if(talk)end(false,true);say('');ed=null;flag('open',false);html={};els={};P.innerHTML='';write(false);find(false)}
  draw(r);D.title=r.title||r.name;ends();
  if(first){W.scrollTo(0,0);for(i=0;r.at>0&&i<r.blocks.length;i++){b=r.blocks[i];if(b[2]>=r.at){n=els[b[0]];if(n)n.scrollIntoView();W.scrollBy(0,-64);break}}
   flag('away',false);if(r.restored)ask('Changes that were not saved are back.',[['Discard them',function(){App.reload()}],['Save',save]]);
@@ -78,11 +82,11 @@ function rich(tag,h){var e=make(tag);e.innerHTML=h;if(/class="tx/.test(h)){need(
 function go(id){leave();App.open(id);if(!has('dock'))panel(false)}
 on2('h-about',function(){var n=$('notices');n.hidden=!n.hidden;if(!n.hidden&&!n.textContent)n.textContent=App.notices()});
 function home(){
- var o=$('old');doc=null;ed=null;P.innerHTML='';html={};els={};P.hidden=$('end').hidden=true;$('end').innerHTML='';$('home').hidden=false;flag('open',false);bar();old(o)}
+ var o=$('old');if(talk)end(false,true);doc=null;ed=null;P.innerHTML='';html={};els={};P.hidden=$('end').hidden=true;$('end').innerHTML='';$('home').hidden=false;flag('open',false);bar();old(o)}
 function old(o){o.innerHTML='';each(call('recent')||[],function(r){var b=make('button',doc&&r[0]===doc.id?'on':'');b.appendChild(r[2]?rich('span',r[2]):make('span','',r[1]));if(r[2])b.appendChild(make('small','',r[1]));b.addEventListener('click',function(){go(r[0])});o.appendChild(b)});return o.firstChild}
 
 // ---- writing
-function write(yes){leave();writing=!!yes&&!!doc&&!doc.foreign;flag('write',writing);$('pen').setAttribute('aria-pressed',writing);if(writing&&!doc.blocks.length)open(-1,-1,'p',0,true)}
+function write(yes){if(talk)return;leave();writing=!!yes&&!!doc&&!doc.foreign;flag('write',writing);$('pen').setAttribute('aria-pressed',writing);if(writing&&!doc.blocks.length)open(-1,-1,'p',0,true)}
 function lines(s){return s.split('\n').length}
 function open(a,z,kd,at,fresh){ // lines a to z, or a new piece after line a
  var t=D.createElement('textarea'),src=fresh?'':App.source(a,z);
@@ -158,7 +162,8 @@ function shut1(line){ // closes the open piece; the answer is where that line ha
  var g=ed,n=doc.lines,after=g&&line>(g.fresh?g.after:g.z);leave();return ed?-1:line+(after?doc.lines-n:0)}
 P.addEventListener('click',function(ev){
  var x=ev.target,a=x.closest?x.closest('a[href]'):null,e,b,h,m;
- if(a){ev.preventDefault();h=a.getAttribute('href');link(h);return}
+ if(a){ev.preventDefault();if(talk)return;h=a.getAttribute('href');link(h);return}
+ if(talk){if(x.tagName==='INPUT')ev.preventDefault();return}
  if(x.tagName==='INPUT'&&x.getAttribute('data-l')){ev.preventDefault();if(!writing)return;h=shut1(+x.getAttribute('data-l'));if(h<0)return;h=call('tick',h);if(h.no)say(h.no);else draw(h);return}
  if(W.getSelection&&String(W.getSelection()))return;
  if(!writing){if(!has('dock'))flag('away',!has('away'));return}
@@ -172,13 +177,13 @@ function link(h){
  if(/^(https?:|mailto:|tel:)/i.test(h)){App.go(h);return}
  leave();if(!App.follow(h))say(doc.path?'That file is not in this folder':'To follow links to other files, open their folder first',doc.path?null:[['Open folder',function(){App.pickFolder()}]])}
 each($('kit').children,function(b){b.addEventListener('mousedown',function(ev){ev.preventDefault()});b.addEventListener('click',function(){
- var k=b.getAttribute('data-k');if(k==='u'||k==='r'){back(k==='u');return}if(!ed)return;
+ var k=b.getAttribute('data-k');if(k==='u'||k==='r'){back(k==='u');return}if(!ed)return;if(k==='a'){begin(chosen());return}
  if(k==='b')wrap('**','**');else if(k==='i')wrap('*','*');else if(k==='c')wrap('`','`');else if(k==='m')wrap('$','$');else if(k==='x')leave();
  else if(k==='h'){var m=/^#* /.exec(ed.t.value.slice(ed.t.value.lastIndexOf('\n',ed.t.selectionStart-1)+1)),n=m?m[0].length-1:0;lead(n>2?m[0]:'#######'.slice(0,n+1)+' ',/^#+ /)}
  else if(k==='l')lead('- ',/^\s*[-*+] (\[[ xX]\] )?/);else if(k==='t')lead('- [ ] ',/^\s*[-*+] (\[[ xX]\] )?/)})});
 function back(yes){var r;if(ed)sync();if(ed&&ed.bad)return;ed=null;flag('open',false);r=call('step',yes);if(r.no){draw(doc);say(r.no);return}draw(r);var b=doc.blocks[find1(r.line)],e=b&&els[b[0]];if(e){e=e.getBoundingClientRect();if(e.top<64||e.top>W.innerHeight-80)W.scrollBy(0,e.top-W.innerHeight/3)}}
 function save(){leave();App.save(false)}
-function code(){if(!doc||doc.foreign)return;if(ed&&ed.kind==='s'){leave();return}leave();if(!writing)write(true);if(ed)leave();open(0,doc.lines-1,'s',0)}
+function code(){if(!doc||doc.foreign||talk)return;if(ed&&ed.kind==='s'){leave();return}leave();if(!writing)write(true);if(ed)leave();open(0,doc.lines-1,'s',0)}
 
 // ---- finding
 function find(yes){$('find').hidden=!yes;if(yes){flag('away',false);$('fi').focus();$('fi').select();look()}else{hits=[];hit=-1;paint()}}
@@ -210,6 +215,119 @@ function side(){
   if(shut[d]&&!q)return;
   b=rich('button',f[2]);if(b.textContent!==name.replace(/\.\w+$/,''))b.appendChild(make('small','',name));if(doc&&f[0]===doc.id){b.className='on';here=b}b.addEventListener('click',function(){go(f[0])});l.appendChild(b)});
  if(!n)l.appendChild(make('p','','No note is called that.'));if(here&&here.scrollIntoView&&!q)here.scrollIntoView({block:'center'})}
+
+// ---- talking it through with Claude or Codex: mark a passage, or nothing for the whole file; say what should change, watch it change, and keep it or not
+var talk=null,barred=false,picked=null,fading=0,agents=['claude','codex'],joining=false,
+ chat=false,muted=App.get('talk.mute')==='1',left=null,said='',typed='',silent=0,hear=0,speaking=0,turns=0;
+var GET='mkdir -p ~/.local/bin && curl -fsSL https://raw.githubusercontent.com/mkarpowi/mdink/main/mdink-talk -o ~/.local/bin/mdink-talk && chmod +x ~/.local/bin/mdink-talk && ~/.local/bin/mdink-talk';
+function top2(n){while(n&&n.parentNode!==P)n=n.parentNode;return n&&n.b?n:null}
+function wording(r,many){ // what is marked, with formulas as they are written
+ var b=make('div'),o='';b.appendChild(r.cloneContents());each(b.querySelectorAll('.katex-html'),function(e){e.parentNode.removeChild(e)});
+ each(b.querySelectorAll('.katex-mathml'),function(e){var a=e.querySelectorAll('annotation')[0];if(a)e.textContent='$'+a.textContent+'$'});
+ if(!many)return b.textContent;each(b.children,function(e){o+=e.textContent+'\n'});return o}
+function between(r){ // the pieces that a mark touches
+ var i=top2(r.startContainer),j=top2(r.endContainer),n=r.endContainer;if(!i)return null;
+ if(!j){j=P.lastChild;while(j&&!j.b)j=j.previousSibling}
+ if(j!==i&&r.endOffset===0){while(n!==j&&!n.previousSibling)n=n.parentNode;if(n===j)j=j.previousSibling||j} // it ends before the first letter of the next piece
+ return j&&j.b&&j.b[2]>=i.b[1]?{a:i.b[1],z:j.b[2],f:wording(r,i!==j)}:null}
+function range(){var s=W.getSelection&&W.getSelection(),r;if(!s||!s.rangeCount||s.isCollapsed)return null;r=s.getRangeAt(0);return top2(r.startContainer)?r:null}
+function chosen(){ // on the page, or in the piece that is open for writing
+ var g=ed,r;if(!g){r=range();return r&&between(r)}
+ if(g.bad)return null;sync();if(g.bad||g.fresh)return null;return{a:g.a,z:g.z,f:g.t.value.slice(g.t.selectionStart,g.t.selectionEnd)}}
+function picked1(){return picked&&between(picked)}
+D.addEventListener('selectionchange',function(){ // on a touch screen the mark goes away a moment before the tap arrives
+ var r=talk||ed?null:range();W.clearTimeout(fading);if(r){picked=r.cloneRange();flag('marked',true)}else fading=W.setTimeout(function(){picked=null;flag('marked',false)},450)});
+function agent(){var a=App.get('talk.agent');return agents.indexOf(a)>=0?a:agents[0]||'claude'}
+function called(a){return a.charAt(0).toUpperCase()+a.slice(1)}
+function begin(c){ // without a passage: the whole file
+ var r;if(!doc||doc.foreign||talk)return;if(ed){leave();if(ed)return}
+ r=call('talk',c?c.a:-1,c?c.z:-1,c?c.f:'',agent());if(r.no){say(r.no);return}
+ say('');sheet(false);if(!$('find').hidden)find(false);if(has('panel'))panel(false);
+ talk={a:r.a,z:r.z,whole:!c,parts:[],open:false,changed:false,id:0,v:0,next:'',seen:true,at:-1};
+ if(W.getSelection&&W.getSelection().removeAllRanges)W.getSelection().removeAllRanges();picked=null;flag('marked',false);
+ flag('talking',true);flag('away',false);$('talk').hidden=false;$('k-q').value='';tell('');draw(doc);join(!r.linked);
+ if(c)see(P.querySelectorAll('.in')[0]);if(r.linked&&App.get('talk.voice')==='1')voice(true);else if(r.linked)$('k-q').focus()}
+function join(yes){$('k-join').hidden=!yes;$('k-in').hidden=$('k-do').hidden=yes;signs()}
+function tell(s,bad){var e=$('k-r');e.textContent=s;e.className=bad?'bad':'';$('k-t').hidden=!bad||!/Termux/.test(s)}
+function see(e){ // brings a place between the bar and the sheet
+ if(!e)return;var r=e.getBoundingClientRect(),h=W.innerHeight-$('talk').getBoundingClientRect().height;if(!(h>160))h=W.innerHeight*.6;if(r.top<64||r.top>h-60||r.bottom>h&&r.bottom-r.top<h-80)W.scrollBy(0,r.top-Math.max(72,Math.min(h/3,h-20-(r.bottom-r.top))))}
+function place(l){ // the pieces that change, with old and new words; true if they are other ones than before
+ var g=talk,old={},n=g.parts.length,other=l.length!==n;each(g.parts,function(p){old[p.a+','+p.z]=p});
+ g.parts=l.map(function(p){var o=old[p[0]+','+p[1]],e=o?o.e:make('div');if(!o)other=true;if(p[3]!=null){e.className='view '+p[2];e.innerHTML=p[3]}return{a:p[0],z:p[1],e:e}});return other}
+function answer(d){
+ var g=talk,q;
+ if(d.agents){agents=d.agents;if(joining){joining=false;say(agents.length?agents.map(called).join(' and ')+(agents.length>1?' are':' is')+' connected.'+(g?'':' Mark a passage, or tap Talk for the whole file.'):'Neither claude nor codex is installed in Termux.')}
+  if(g&&!$('k-join').hidden){tell('');join(false);$('k-q').focus()}else if(g&&$('k-r').className)tell('');signs();return}
+ if(d.off!=null){joining=false;if(!g)say(d.off+'.',null,true);else{if(!d.linked)join(true);tell(d.off+'.',true)}return}
+ if(!g||d.id!==g.id||!g.open||d.v<g.v)return;g.v=d.v;
+ if(d.parts){if(place(d.parts))draw(doc)}g.open=!d.done;g.changed=d.changed;tell(d.say||(d.done?'':'…'),d.bad);
+ if(!g.seen&&g.parts.length){g.seen=true;g.at=0;see(g.parts[0].e)}signs();
+ if(d.done&&g.next){q=g.next;g.next='';ask1(q)}else if(d.done&&chat&&!said)speak(d.say)}
+function ask1(q){
+ var g=talk,r;q=q.trim();if(!g||!q)return;if(g.open){g.next=(g.next?g.next+'\n':'')+q;return} // said meanwhile: it goes with the next breath
+ r=call('ask',q,agent());if(r.no)return;g.open=true;g.id=r.id;g.seen=false;tell('…');signs()}
+function send(){var q=$('k-q').value;$('k-q').value='';typed='';left=null;if(q.trim())ask1(q);else if(talk&&talk.open)halt();signs()}
+function halt(){var d=call('hush');if(!talk||d.no!=null)return;talk.next='';d.id=talk.id;answer(d)}
+function moved(){ // another program has written the file: the passage may stand elsewhere now
+ var d=call('where'),g=talk,q;if(d.no==null){g.a=d.a;g.z=d.z;g.v=d.v;place(d.parts);g.changed=d.changed;if(g.open&&d.done){g.open=false;tell(d.say)}signs();q=g.next;if(!g.open&&q){g.next='';ask1(q)}return}
+ q=g.changed;end(false,true);say(d.no+'.',q?[['Copy the new text',function(){App.copy(App.now())}]]:null,true)}
+function end(yes,quiet){
+ var g=talk,r=null;if(!g)return;
+ if(yes){if(g.open||!g.changed)return;r=call('keep');if(r.no){say(r.no+'.',[['Copy the new text',function(){App.copy(App.now())}]],true);return}}
+ voice(false);App.hush();talk=null;flag('talking',false);$('talk').hidden=true;$('k-q').value='';draw(r||doc);
+ if(yes)say('Kept.',[['Undo',function(){if(!talk)back(true)}]]);
+ else if(g.changed&&!quiet){var id=doc.id;say('Your text is as it was.',[['Take the new one after all',function(){if(talk||!doc||doc.id!==id)return;if(ed)leave();var x=call('keep');if(x.no)say(x.no+'.');else draw(x)}]])}}
+function signs(){
+ var g=talk,m=$('k-u'),v=$('k-v'),l;if(!g)return;$('k-a').textContent=called(agent());$('k-a').disabled=g.open||agents.length<2;
+ $('k-ok').disabled=g.open||!g.changed;$('k-n').textContent=g.changed||g.open?'Go back':'Close';
+ $('k-go').firstChild.firstChild.setAttribute('href',g.open&&!$('k-q').value.trim()?'#i-stop':'#i-send');$('k-go').setAttribute('aria-label',g.open&&!$('k-q').value.trim()?'Stop':'Send');
+ $('k-c').hidden=g.parts.length<2;$('k-c').textContent=g.at>=0&&g.parts.length?Math.min(g.at+1,g.parts.length)+' of '+g.parts.length:g.parts.length+' places';
+ v.hidden=!App.ears();v.textContent=speaking?'Speaking':!chat?'Voice':muted?'Mic off':'Listening';v.className=speaking||chat&&!muted?'on':'';
+ m.hidden=!chat;m.className=muted?'off':'';m.setAttribute('aria-label',muted?'The microphone is off. Turn it on (Ctrl+M)':'The microphone is on. Turn it off (Ctrl+M)');
+ l=tongues();$('k-y').textContent=tongue().slice(0,2).toUpperCase();$('k-y').hidden=!chat||l.length<2}
+function offered(x){ // mdink-talk has sent its code
+ function go(){joining=true;App.join(x.code,agent())}
+ if(x.known)go();else say('Connect mdink with Claude and Codex in Termux?',[['Connect',go],['No',function(){}]],true)}
+each(['pill','b-talk'],function(i){$(i).addEventListener('mousedown',function(ev){ev.preventDefault()})});
+on2('pill',function(){var c=chosen()||picked1();if(c)begin(c)});on2('b-talk',function(){if(talk)end(false);else begin(ed&&ed.t.selectionStart===ed.t.selectionEnd?null:chosen()||picked1())});
+on2('k-go',send);on2('k-ok',function(){end(true)});on2('k-n',function(){end(false)});
+on2('k-a',function(){App.set('talk.agent',agents[(agents.indexOf(agent())+1)%agents.length]);signs()});
+on2('k-c',function(){var g=talk;g.at=(g.at+1)%g.parts.length;see(g.parts[g.at].e);signs()});
+on2('k-on',function(){tell('');joining=true;App.join($('k-code').value,agent())});on2('k-open',function(){App.termux('mdink-talk')});on2('k-t',function(){App.termux('mdink-talk')});on2('k-get',function(){App.copy(GET);tell('Copied. Paste it in Termux.')});
+$('k-code').addEventListener('keydown',function(ev){if(ev.key==='Enter'){ev.preventDefault();$('k-on').click()}});
+$('k-q').addEventListener('input',function(){if(chat&&!muted)voice(false);signs()}); // typing: then by hand, unless the microphone is off anyway
+$('k-q').addEventListener('keydown',function(ev){if(ev.isComposing||ev.key!=='Enter'||ev.shiftKey)return;ev.preventDefault();if(ev.ctrlKey||ev.metaKey)end(true);else if($('k-q').value.trim())send()});
+
+// ---- by voice: say it, hear the answer, say the next thing
+function tongues(){return (App.tongues()||'en-US').split(',')}
+function tongue(){var l=tongues(),k=App.get('talk.tongue');return l.indexOf(k)>=0?k:l[0]}
+function voice(on){chat=!!on&&App.ears();silent=0;hush1();deaf();if(chat)listen();signs()}
+function mute(on){ // off means off at once: what it has heard so far waits in the box, and is not sent
+ var q=$('k-q');if(on&&hear&&said)left={all:q.value,typed:typed};if(!on&&left){if(q.value===left.all)q.value=left.typed;left=null}
+ muted=on;App.set('talk.mute',on?'1':'');silent=0;if(on)deaf();else listen();signs()}
+function deaf(){if(!hear)return;hear=0;said='';App.deaf()}
+function hush1(){if(!speaking)return;speaking=0;App.quiet()}
+function listen(){if(!chat||muted||hear||speaking||!talk||!$('k-join').hidden)return;hear=++turns;said='';typed=$('k-q').value;App.listen(tongue(),hear)} // one phrase at a time
+function plus(a,b){return a&&!/\s$/.test(a)?a+' '+b:a+b}
+function heard(d){
+ if(d.n!==hear)return;if(d.got){said=d.got;$('k-q').value=plus(typed,said)}if(!d.end)return;
+ var s=said;hear=0;said='';if(d.why){tell(d.why+'.',true);chat=false;signs();return}
+ if(s){silent=0;obey(s,typed)}else if(!talk.open&&++silent>2)chat=false; // nobody there; while an answer is on its way, being quiet is only waiting
+ listen();signs()}
+function speak(s){hush1();if(!chat)return;if(!s){listen();signs();return}deaf();speaking=++turns;App.speak(s,tongue(),speaking);signs()}
+function obey(s,was){ // a few words are for mdink itself, when they are all that was said
+ var w=s.toLowerCase().replace(/[.,!?]/g,'').trim();$('k-q').value=was;
+ if(/^(ok |okay |yes |tak )?(keep( it| this| that)?|zachowaj( to)?|zostaw( to)?)$/.test(w)){if(talk.open||!talk.changed)speak(talk.open?'Not finished yet.':'Nothing has changed yet.');else end(true)}
+ else if(/^((go )?back( to mine)?|discard( it)?|cofnij( to)?|wróć)$/.test(w))end(false);
+ else if(/^(stop( listening)?|quiet|be quiet|cisza|koniec)$/.test(w))chat=false;
+ else if(/^(please )?read( it| this| that)?( out| back)?( aloud| loud| to me)?$|^(prze)?czytaj( to)?$/.test(w))speak(plain(App.now()));
+ else if(/^(mute( the)?( mic(rophone)?)?|(turn (the )?)?mic(rophone)? off|turn off the mic(rophone)?|wycisz( mikrofon)?|wyłącz mikrofon)$/.test(w))mute(true);
+ else{$('k-q').value=plus(was,s);send()}}
+function plain(s){ // Markdown as one would read it out
+ return s.replace(/^---\n[\s\S]*?\n---\n/,'').replace(/```[\s\S]*?(```|$)/g,' ').replace(/\$\$[\s\S]*?\$\$/g,' ').replace(/!?\[([^\]]*)\]\([^)]*\)/g,'$1').replace(/^[ \t]*(#+|>|[-*+]|\d+[.)])[ \t]+(\[[ xX]\] )?/gm,'').replace(/<[^>\n]*>/g,'').replace(/[*`~|$\\]|\b_|_\b/g,'').replace(/\s+/g,' ').trim()}
+on2('k-v',function(){if(speaking){hush1();listen();signs();return}if(!chat&&muted)mute(false);voice(!chat);App.set('talk.voice',chat?'1':'')}); // a tap while it speaks: your turn
+on2('k-u',function(){mute(!muted)});on2('k-y',function(){var l=tongues();App.set('talk.tongue',l[(l.indexOf(tongue())+1)%l.length]);voice(true)});
+D.addEventListener('visibilitychange',function(){if(D.hidden&&chat)voice(false)});
 
 // ---- size, width, colours: kept for each kind of screen
 function shape(){var w=W.innerWidth,h=Math.max(W.innerHeight,App.tall()||0); // the keyboard does not make it another screen
@@ -248,11 +366,12 @@ W.addEventListener('scroll',function(){
  var y=W.pageYOffset||0;flag('far',y>8);if($('find').hidden&&Math.abs(y-lastY)>12){flag('away',y>lastY&&y>80);lastY=y}
  W.clearTimeout(resting);resting=W.setTimeout(mark,350)},{passive:true});
 function mark(){var e=doc&&top1();if(e&&e.b)App.seen((W.pageYOffset||0)<20?0:e.b[1])}
-W.addEventListener('resize',function(){var k=has('dock')||has('panel');hold(function(){});if(k&&has('dock')!==(W.innerWidth>=900))panel(W.innerWidth>=900);if(ed)seen()});
+W.addEventListener('resize',function(){var k=has('dock')||has('panel');hold(function(){});if(k&&has('dock')!==(W.innerWidth>=900))panel(W.innerWidth>=900);if(ed)seen();else if(talk)see(talk.parts.length?talk.parts[Math.max(0,Math.min(talk.at,talk.parts.length-1))].e:P.querySelectorAll('.in')[0])});
 D.addEventListener('visibilitychange',function(){if(D.hidden){sync();mark()}});
 D.addEventListener('keydown',function(ev){
  var c=ev.ctrlKey||ev.metaKey,k=ev.key,f=true;held=ev.shiftKey;
  if(k==='Escape')f=goBack();
+ else if(talk&&c&&/^[zyeb\/]$/.test(k))f=false;else if(c&&k==='k'){if(talk)$('k-q').focus();else begin(chosen()||picked1())}else if(talk&&chat&&c&&k==='m')mute(!muted);
  else if(ev.altKey&&k==='ArrowDown'&&doc&&doc.next)go(doc.next[0]);else if(ev.altKey&&k==='ArrowUp'&&doc&&doc.prev)go(doc.prev[0]);
  else if(ev.altKey&&(k==='ArrowLeft'||k==='ArrowRight')){hold(function(){wide=Math.max(20,Math.min(ALL,wide+(k==='ArrowLeft'?-4:4)))});keep()}
  else if(!c)f=false;
@@ -261,12 +380,13 @@ D.addEventListener('keydown',function(ev){
  else if(k==='z'&&!(ed&&ed.t.value!==ed.old))back(!ev.shiftKey);else if(k==='y')back(false);else f=false;
  if(f)ev.preventDefault()});
 function goBack(){ // what Back closes first; false: nothing left to close here
- if(!$('aa').hidden)sheet(false);else if(!$('find').hidden)find(false);else if(has('panel'))panel(false);else if(ed)leave();else if(writing)write(false);else return false;return true}
+ if(!$('aa').hidden)sheet(false);else if(!$('find').hidden)find(false);else if(has('panel'))panel(false);else if(talk)end(false);else if(ed)leave();else if(writing)write(false);else return false;return true}
 
 // ---- what Java has to say
 W.on=function(what,x){
  if(what==='opened')show(true);
- else if(what==='followed'){if(ed)leave();show(false)}
+ else if(what==='followed'){if(ed)leave();if(talk)moved();show(false)}
+ else if(what==='talk')answer(x);else if(what==='ear')heard(x);else if(what==='spoke'){if(x.n===speaking){speaking=0;listen();signs()}}else if(what==='code')offered(x);
  else if(what==='home')home();
  else if(what==='night')colours();
  else if(what==='files'){var n=list&&list.files.length,r=doc&&call('around');list=call('files');
