@@ -1,0 +1,25 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none';script-src 'self';style-src 'self' 'unsafe-inline';font-src 'self';img-src 'self' data:;form-action 'none';base-uri 'none'">
+<title>mdink</title><link rel="stylesheet" href="/page.css">
+<body>
+<svg hidden><defs>
+<symbol id="i-side" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></symbol><symbol id="i-find" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></symbol>
+<symbol id="i-pen" viewBox="0 0 24 24"><path d="M4 20l1-4.5L16.5 4a2.1 2.1 0 0 1 3 0l.5.5a2.1 2.1 0 0 1 0 3L8.500 19 4 20zM14.500 6l3.500 3.500"/></symbol><symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+<symbol id="i-up" viewBox="0 0 24 24"><path d="M6 15l6-6 6 6"/></symbol><symbol id="i-down" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol>
+<symbol id="i-undo" viewBox="0 0 24 24"><path d="M8 5L4 9l4 4M4 9h10a5.500 5.500 0 0 1 0 11H9"/></symbol><symbol id="i-redo" viewBox="0 0 24 24"><path d="M16 5l4 4-4 4M20 9H10a5.500 5.500 0 0 0 0 11h5"/></symbol>
+</defs></svg>
+<div id="main">
+<header id="bar"><button id="b-side" aria-label="Files and outline"><svg><use href="#i-side"/></svg></button><div id="t"></div><button id="sv" hidden>Save</button><button id="b-find" aria-label="Find"><svg><use href="#i-find"/></svg></button><button id="b-aa" aria-label="Text size and colours">Aa</button><button id="pen" aria-label="Write"><svg><use href="#i-pen"/></svg></button></header>
+<div id="find" hidden><input id="fi" type="search" placeholder="Find" enterkeyhint="search" autocapitalize="off"><span id="fn"></span><button id="f-up" aria-label="The one before"><svg><use href="#i-up"/></svg></button><button id="f-down" aria-label="The next one"><svg><use href="#i-down"/></svg></button><button id="f-x" aria-label="Close"><svg><use href="#i-x"/></svg></button></div>
+<section id="home" hidden><svg viewBox="0 0 512 512"><path fill-rule="evenodd" d="M256 28C295.4 119.2 402 198.2 402 332C402 412.6 336.6 478 256 478C175.4 478 110 412.6 110 332C110 198.2 216.6 119.2 256 28ZM216.8 250.0L241.8 250.0L237.1 283.0L289.1 283.0L293.8 250.0L318.8 250.0L314.1 283.0L347.1 283.0L343.6 308.0L310.6 308.0L303.4 360.0L336.4 360.0L332.9 385.0L299.9 385.0L295.2 418.0L270.2 418.0L274.9 385.0L222.9 385.0L218.2 418.0L193.2 418.0L197.9 385.0L164.9 385.0L168.4 360.0L201.4 360.0L208.6 308.0L175.6 308.0L179.1 283.0L212.1 283.0ZM233.6 308.0L285.6 308.0L278.4 360.0L226.4 360.0Z"/></svg><h1>mdink</h1><div class="big"><button id="h-file">Open a file</button><button id="h-folder">Open a folder</button><button id="h-new">New note</button></div><div class="old" id="old"></div><button id="h-about">About mdink</button><pre id="notices" hidden></pre></section>
+<main id="p"></main><nav id="end"></nav><div class="grip" id="gl" hidden></div><div class="grip" id="gr" hidden></div>
+</div>
+<div id="kit"><button data-k="b">B</button><button data-k="i"><i>I</i></button><button data-k="h">#</button><button data-k="l">•</button><button data-k="t">☐</button><button data-k="c">&lt;&gt;</button><button data-k="m">$</button><button data-k="u" aria-label="Undo"><svg><use href="#i-undo"/></svg></button><button data-k="r" aria-label="Redo"><svg><use href="#i-redo"/></svg></button><button data-k="x">Done</button></div>
+<div id="veil" hidden></div>
+<aside id="side"><div id="tabs"><button id="t-files">Files</button><button id="t-heads">Outline</button></div><input id="q" type="search" placeholder="Find a note" autocapitalize="off"><div id="list"></div><div id="foot"><button id="s-file">Open file</button><button id="s-folder">Open folder</button><button id="s-new">New note</button></div></aside>
+<div id="aa" hidden><div><div class="row" id="plan"><button id="o0"><b>Aa</b><small>Relaxed</small></button><button id="o1"><b>Aa</b><small>Balanced</small></button><button id="o2"><b>Aa</b><small>Page</small></button></div>
+<div class="row"><span>Size</span><input id="ls" type="range" min="13" max="44" step="1" aria-label="Size"></div><div class="row"><span>Width</span><input id="lw" type="range" min="20" max="121" step="1" aria-label="Width"></div>
+<div class="row" id="theme"><button data-v="auto">Auto</button><button data-v="paper">Paper</button><button data-v="white">White</button><button data-v="night">Night</button></div>
+<div class="row"><button id="face"></button><button id="src">Markdown code</button><button id="pr">Print or PDF</button></div></div></div>
+<div id="say" role="status" hidden></div>
+<script src="/page.js"></script></body></html>

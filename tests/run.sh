@@ -1,0 +1,5 @@
+#!/bin/bash
+# Compiles the plain Java part and runs its tests: tests/run.sh OUT [list of Markdown files]
+set -e; here=$(cd "$(dirname "$0")/.." && pwd); out=$1; mkdir -p "$out/classes"; cp=$(ls "$here"/libs/*.jar | tr '\n' ':')
+javac -encoding UTF-8 -Xlint:-options -cp "$cp" -d "$out/classes" $(ls "$here"/src/io/github/mkarpowi/mdink/*.java | grep -v Main.java) "$here"/tests/*.java
+cd "$out"; shift; java -cp "$cp:$out/classes" io.github.mkarpowi.mdink.CoreTest && java -cp "$cp:$out/classes" io.github.mkarpowi.mdink.TextTest "$@"
