@@ -1,5 +1,5 @@
-mdink 0.1.6: reads and writes Markdown. MIT licence.
-Files stay where they are; text that is not saved yet is kept inside the app. mdink connects to nothing but mdink-talk on this device, and only for Talk: then the passage and its note go to Claude or Codex under your own account. Claude Code and Codex keep each document's conversation in Termux, so that it can go on later. The microphone is used only while voice is on.
+mdink 0.2.2: reads and writes Markdown. MIT licence.
+Files stay where they are; text that is not saved yet is kept inside the app. mdink connects to nothing but OpenAI, and only for Talk, once you have signed in: when you ask something, the passage and its note go to ChatGPT under your own account. Your words and the answers are kept inside the app, for each document, so that the talk can go on later, and are deleted when you sign out. ChatGPT and its logo belong to OpenAI, which does not make or endorse mdink. The microphone is used only while voice is on. The device's own speech service listens and reads aloud; a voice that uses the internet sends its maker the words it reads.
 
 Made with:
 

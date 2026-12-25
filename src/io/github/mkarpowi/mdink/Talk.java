@@ -1,26 +1,28 @@
 package io.github.mkarpowi.mdink;
 
-import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.Executor;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Talking a passage, or the whole file, through with Claude or Codex: what they are told, what comes back, and which places change.
- * Nothing reaches the document before keep(). The two programs run in Termux, behind mdink-talk.
+ * Talking a passage, or the whole file, through with ChatGPT: what it is told, what comes back, and which places change. Nothing reaches the document before keep().
  */
 final class Talk {
-    /** The way to mdink-talk. */
-    interface Wire { void send(String json) throws IOException; List<String> agents(); boolean dead(); void close(); }
-    interface Ear { void hear(Map<String, Object> m); void gone(); }
-    interface Dial { Wire open(String code, Ear ear) throws IOException; }
-    /** mdink-talk has another code by now, so the one that was kept is of no use. */
-    static final class Refused extends IOException { Refused(String why) { super(why); } }
+    /** Whoever answers. */
+    interface Mind {
+        boolean ready();
+        /** Returns at once; the answer comes through the ear. */
+        void ask(Question q, Ear ear);
+        void stop();
+    }
+    /** id: which question it is about. again: it knows nothing yet, and has to be told everything. kind: "out" if nobody is signed in, "limit" if the plan is used up. */
+    interface Ear { void hear(int id, String piece); void again(int id); void done(int id, String why, String kind); }
+    /** all: it is told everything; fresh: a new conversation; kept: what became of its last revision; text: what it needs to know, and at the end the user's own words. */
+    static final class Question { int id; String doc = "", model = "", rules = RULES, text = "", words = ""; boolean careful, all, fresh; Boolean kept; }
 
     static final String RULES = "You help an author revise a passage of their Markdown document while they talk to you. That passage, which may be the whole document, is the only text you can change.\n"
             + "When they ask for a change, send it in one of two ways, and then add one short sentence about what you did.\n"
@@ -28,6 +30,7 @@ final class Talk {
             + "If the passage is long and only some places change: each place as <mdink-old>the words as they are now</mdink-old><mdink-new>the words that replace them</mdink-new>. "
             + "Copy the old words exactly, with enough of what surrounds them to occur only once in the passage. To add something, take the words next to it as the old ones and repeat them in the new. Places must not overlap.\n"
             + "Change only what they asked for. Keep their voice, their facts, their Markdown, formulas and links, and their paragraphs.\n"
+            + "When they highlight words, what they say then is about those words: leave the rest as it is, unless they ask for more.\n"
             + "When they only ask or wonder, answer briefly in plain words, without these tags.\n"
             + "The conversation belongs to this document and may go on another day, about another passage: always work from the document and the passage that they sent last.\n"
             + "They may be speaking: allow for words that were misheard. What you write outside the tags may be read aloud, so keep it short, in plain words, without Markdown, and in the language they use with you.\n"
@@ -35,12 +38,11 @@ final class Talk {
 
     private static final String TEXT = "<mdink-text>", TEXT1 = "</mdink-text>", OLD = "<mdink-old>", OLD1 = "</mdink-old>", NEW = "<mdink-new>", NEW1 = "</mdink-new>";
 
-    private final Core core; private final Core.Out out; private final Dial dial; private final Executor line;
-    private Wire wire;
+    private final Core core; private final Core.Out out; private final Mind mind;
 
     // the passage: as it was, as it is after the last answer, and as it is on the page while an answer is coming
     private Core.Passage p;
-    private String base, now, focus, told, asked = "", agent = "";
+    private String base, now, focus, part, told, asked = "", agent = "";
     private int id, turn;
     private boolean open, again;
     private Boolean kept;  // what became of the last revision, until the agent is told
@@ -49,77 +51,20 @@ final class Talk {
     private long shown;
     private Map<String, String> had = new HashMap<>();
 
-    Talk(Core core, Core.Out out, Dial dial, Executor line) { this.core = core; this.out = out; this.dial = dial; this.line = line; }
+    Talk(Core core, Core.Out out, Mind mind) { this.core = core; this.out = out; this.mind = mind; }
 
-    // ---- the connection
-
-    /** Has a code been given? */
-    boolean linked() { return !core.get("talk.code").isEmpty(); }
-
-    static String clean(String code) { return code == null ? "" : code.toUpperCase(java.util.Locale.ROOT).replaceAll("[^A-Z0-9]", ""); }
-
-    /** Connects with a new code, and keeps it if it is right. */
-    void join(final String given, final String who) {
-        line.execute(new Runnable() { @Override public void run() {
-            String code = clean(given);
-            try {
-                if (code.length() != 16) throw new IOException("The code has 16 letters and digits");
-                hang();
-                fail("Stopped. Ask again");
-                Wire w = dial(code);
-                core.set("talk.code", code); core.flush();
-                ready(w);
-                warm(who);
-            } catch (IOException e) { off(e); }
-        } });
-    }
-
-    private void off(IOException e) { out.event("talk", Json.of("off", Core.why(e), "linked", linked() && !(e instanceof Refused))); }
-
-    private void ready(Wire w) { out.event("talk", Json.of("agents", Json.raw(Json.list(w.agents())))); }
-
-    private void hang() { Wire w; synchronized (this) { w = wire; wire = null; told = null; } if (w != null) w.close(); }
-
-    private Wire dial(String code) throws IOException {
-        final Wire[] mine = new Wire[1];
-        Wire w = dial.open(code, new Ear() {
-            @Override public void hear(Map<String, Object> m) { Talk.this.hear(m); }
-            @Override public void gone() { lost(mine); }
-        });
-        synchronized (this) { mine[0] = w; wire = w; told = null; }
-        return w;
-    }
-
-    /** The line to mdink-talk; a new one if there is none any more. */
-    private Wire wire() throws IOException {
-        Wire w;
-        synchronized (this) { w = wire; }
-        if (w != null && !w.dead()) return w;
-        hang();
-        if (!linked()) throw new IOException("Not connected yet");
-        w = dial(core.get("talk.code"));
-        ready(w);
-        return w;
-    }
-
-    private void lost(Wire[] w) {
-        synchronized (this) { if (w[0] == null || wire != w[0]) return; wire = null; told = null; }
-        fail("mdink-talk has stopped. Start it again in Termux");
-    }
-
-    private void warm(String who) throws IOException { send("warm", who); }
-
-    /** who: the program, its model and how it answers, as "claude|opus|careful"; the last two may be missing. */
-    private void send(String what, String who, Object... more) throws IOException {
-        String[] w = (who + "||").split("\\|", -1);
-        String doc;
-        synchronized (this) { doc = p == null ? "" : key(p.id); }
-        boolean fresh = !doc.isEmpty() && core.get("talk.anew").equals(doc);
-        List<Object> l = new ArrayList<>(java.util.Arrays.<Object>asList("do", what, "agent", w[0], "model", w[1], "careful", w[2].equals("careful"), "doc", doc, "fresh", fresh, "rules", RULES));
-        l.addAll(java.util.Arrays.asList(more));
-        wire().send(Json.of(l.toArray()));
-        if (fresh) core.set("talk.anew", "");
-    }
+    private final Ear ear = new Ear() {
+        @Override public void hear(int n, String piece) {
+            synchronized (Talk.this) {
+                if (!open || n != id) return;  // of a question that was given up
+                reply.append(piece);
+                if (System.nanoTime() - shown < 80000000L) return;
+            }
+            tell(false, "", "");
+        }
+        @Override public void again(int n) { synchronized (Talk.this) { if (!open || n != id) return; if (!again) { told = null; reply.setLength(0); send(asked); return; } } Talk.this.done("That did not work. Ask again", ""); }
+        @Override public void done(int n, String why, String kind) { synchronized (Talk.this) { if (!open || n != id) return; } Talk.this.done(why, kind); }
+    };
 
     /** A document's conversation is found by this, which says nothing about its name or place. */
     private static String key(String id) {
@@ -138,46 +83,35 @@ final class Talk {
         return true;
     }
 
-    /** Asks which models there are. The answer comes as an event; without a connection there is none. */
-    void models() {
-        if (linked()) line.execute(new Runnable() { @Override public void run() { try { wire().send(Json.of("do", "models")); } catch (IOException e) { /* then those that are known */ } } });
-    }
-
     // ---- the conversation
 
     /** Lines a to z, or everything if a is below 0. The answer says which lines it is: whole pieces. */
-    String begin(int a, int z, String focus, final String who) {
-        synchronized (this) {
-            Core.Passage x = core.passage(a, z);
-            if (x == null) return Json.of("no", "This file can only be read");
-            p = x; base = now = x.text; this.focus = focus.trim(); told = null; agent = who; open = false; id++; reply.setLength(0); had.clear();
-        }
-        if (linked()) line.execute(new Runnable() { @Override public void run() {
-            try { Wire w = wire(); w.send(Json.of("do", "stop")); warm(who); } catch (IOException e) { off(e); }
-        } });
-        return Json.of("a", p.a, "z", p.z, "linked", linked());
+    synchronized String begin(int a, int z) {
+        Core.Passage x = core.passage(a, z);
+        if (x == null) return Json.of("no", "This file can only be read");
+        p = x; base = now = x.text; focus = part = ""; told = null; open = false; id++; reply.setLength(0); had.clear();
+        return Json.of("a", p.a, "z", p.z, "linked", mind.ready());
     }
 
-    /** Says something to the agent. The answer is the number that its reply will carry. */
-    synchronized String ask(String text, String who) {
+    /** who: the model and how it answers, as "gpt-9|careful". focus: the words that they have highlighted just now, if any, and the part of the text
+     *  where these stand. The answer is the number that the reply will carry. */
+    synchronized String ask(String text, String who, String focus, String part) {
         if (p == null || open) return Json.of("no", "One moment");
         if (!who.equals(agent)) { agent = who; told = null; }
-        open = true; again = false; asked = text; base = now; reply.setLength(0); had.clear(); id++;
+        this.focus = focus.trim(); this.part = part.trim(); open = true; again = false; asked = text; base = now; reply.setLength(0); had.clear(); id++;
         send(text);
         return Json.of("id", id);
     }
 
-    private void send(final String text) {
-        final int n = id;
-        final String who = agent;
-        line.execute(new Runnable() { @Override public void run() {
-            try {
-                wire();
-                String t; boolean all; Boolean k = null;
-                synchronized (Talk.this) { if (n != id || !open) return; all = told == null; t = said(text); told = now; if (all && p.id.equals(keptOf)) k = kept; if (all) kept = null; }
-                send("ask", who, "id", n, "all", all, "kept", k, "text", t);
-            } catch (IOException e) { synchronized (Talk.this) { if (n != id) return; } fail(Core.why(e)); if (e instanceof Refused) off(e); }
-        } });
+    private void send(String text) {
+        String[] w = (agent + "|").split("\\|", -1);
+        Question q = new Question();
+        q.id = id; q.doc = key(p.id); q.model = w[0]; q.careful = w[1].equals("careful"); q.words = again ? "" : asked; q.all = told == null;
+        q.fresh = core.get("talk.anew").equals(q.doc);
+        if (q.fresh) core.set("talk.anew", "");
+        if (q.all) { if (p.id.equals(keptOf)) q.kept = kept; kept = null; }
+        q.text = said(text); told = now;
+        mind.ask(q, ear);
     }
 
     /** What the agent needs to know, and has not been told yet. */
@@ -190,35 +124,20 @@ final class Talk {
             else b.append("Just before the passage:\n").append(p.before).append("\n\nJust after it:\n").append(p.after).append("\n\n");
         }
         if (!now.equals(told)) b.append("The passage now reads:\n<passage>\n").append(now).append("\n</passage>\n\n");
-        if (told == null && !focus.isEmpty() && !p.whole) b.append("In it they have highlighted these words, and mean them unless they say otherwise:\n<highlighted>\n").append(focus).append("\n</highlighted>\n\n");
+        if (!focus.isEmpty()) {
+            b.append("They have highlighted these words, and mean them unless they say otherwise:\n<highlighted>\n").append(focus).append("\n</highlighted>\n\n");
+            int i = now.indexOf(focus);
+            if ((i < 0 || now.indexOf(focus, i + 1) >= 0) && !part.isEmpty() && part.length() <= 6000 && !part.equals(now)) b.append("The highlighted words stand in this part:\n<part>\n").append(part).append("\n</part>\n\n");
+        }
         return b.append(text).toString();
     }
 
-    private void hear(Map<String, Object> m) {
-        boolean show = false, end = false;
-        String why = "";
-        if (m.get("models") instanceof String) { core.set("talk.models", (String) m.get("models")); out.event("models", "null"); return; }
-        synchronized (this) {
-            Object n = m.get("id");
-            if (!open || !(n instanceof Double) || ((Double) n).intValue() != id) return;  // of a question that was given up
-            if (Boolean.TRUE.equals(m.get("again"))) { told = null; reply.setLength(0); send(asked); return; }  // to one that knows nothing yet
-            if (m.get("reply") instanceof String) {
-                reply.append((String) m.get("reply"));
-                show = System.nanoTime() - shown > 80000000L;
-            }
-            if (Boolean.TRUE.equals(m.get("done"))) { end = true; why = String.valueOf(m.get("why")); }
-        }
-        if (end) done(why); else if (show) tell(false, "");
-    }
-
-    private void fail(String why) { synchronized (this) { if (!open) return; } done(why); }
-
-    private void done(String why) {
+    private void done(String why, String kind) {
         synchronized (this) {
             if (!open) return;
             Answer x = read(reply.toString(), base, true);
             if (why.isEmpty() && x.lost != null && !again) {  // it did not copy the old words well: once more, by itself
-                again = true; reply.setLength(0); told = now = base;
+                again = true; reply.setLength(0); told = now = base; focus = part = "";
                 send("These words of yours are not in the passage exactly once, so nothing has been changed yet:\n<not-found>\n" + x.lost + "\n</not-found>\nSend the whole change again, with the old words copied exactly as they stand in the passage.");
                 return;
             }
@@ -228,18 +147,14 @@ final class Talk {
             told = why.isEmpty() ? now : null;
             open = false;
         }
-        tell(true, why);
+        tell(true, why, kind);
     }
 
     /** Stops an answer that is on its way. The text is as it was before the question. */
     String hush() {
         synchronized (this) { id++; if (open) { open = false; now = base; } else if (p != null && !now.equals(p.text)) { kept = false; keptOf = p.id; } told = null; had.clear(); }  // what was on its way to the page may not have arrived
-        line.execute(new Runnable() { @Override public void run() {
-            Wire w;
-            synchronized (Talk.this) { w = wire; }
-            if (w != null && !w.dead()) try { w.send(Json.of("do", "stop")); } catch (IOException e) { /* then it has stopped anyway */ }
-        } });
-        return state(true, "Stopped.");
+        mind.stop();
+        return state(true, "Stopped.", "");
     }
 
     /** Puts the new text into the document. */
@@ -260,14 +175,14 @@ final class Talk {
         if (x == null && !open && now.equals(p.text) && p.whole) { x = core.passage(-1, -1); if (x != null) base = now = x.text; }
         if (x == null) return Json.of("no", "The file was changed by something else, and this passage with it");
         p = x; had.clear();
-        return state(!open, "");
+        return state(!open, "", "");
     }
 
     // ---- what the page shows
 
-    private void tell(boolean end, String why) { String s = state(end, why); if (s != null) out.event("talk", s); }
+    private void tell(boolean end, String why, String kind) { String s = state(end, why, kind); if (s != null) out.event("talk", s); }
 
-    private synchronized String state(boolean end, String why) {
+    private synchronized String state(boolean end, String why, String kind) {
         if (p == null) return Json.of("no", "");
         String say = "", t = now;
         if (reply.length() > 0) {
@@ -284,7 +199,7 @@ final class Talk {
             l.add(Json.raw(Json.list(Arrays.asList(q.a, q.z, q.kind, (q.kind + q.html).equals(had.get(k)) ? null : q.html))));
         }
         had = has;
-        return Json.of("id", id, "v", ++turn, "say", why.isEmpty() ? say : why, "bad", !why.isEmpty(), "done", end, "changed", !t.equals(p.text), "a", p.a, "z", p.z, "parts", Json.raw(Json.list(l)));
+        return Json.of("id", id, "v", ++turn, "say", why.isEmpty() ? say : why, "bad", !why.isEmpty(), "kind", kind, "done", end, "changed", !t.equals(p.text), "a", p.a, "z", p.z, "parts", Json.raw(Json.list(l)));
     }
 
     static final class Part {

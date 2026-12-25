@@ -14,10 +14,12 @@ import android.content.Intent;
 import android.content.UriPermission;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
 import android.content.res.Configuration;
 import android.database.Cursor;
 import android.graphics.Color;
 import android.graphics.Insets;
+import android.graphics.Rect;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -30,6 +32,9 @@ import android.print.PrintAttributes;
 import android.print.PrintManager;
 import android.provider.DocumentsContract;
 import android.util.Log;
+import android.view.ActionMode;
+import android.view.Menu;
+import android.view.MenuItem;
 import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
@@ -64,11 +69,14 @@ import java.util.concurrent.Executors;
 
 /** What only Android can do: the window, the file pickers, reading and writing. The rest is in Core and in the page. */
 public final class Main extends Activity {
-    private static final int FILE = 1, FOLDER = 2, MAKE = 3;
+    private static final int FILE = 1, FOLDER = 2, MAKE = 3, SIGN = 4;
     private static final String HOST = "appassets.androidplatform.net";  // set aside by Google for pages inside an app; never on the network
     private static final int RW = Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION;
     private static Core core;  // one for as long as the app lives, whatever happens to its window
     private static Talk talk;
+    private static Account account;
+    private static Gpt gpt;
+    private static Executor away;  // for what goes over the network
     private static volatile Main now;
 
     private final Handler hand = new Handler(Looper.getMainLooper());
@@ -86,9 +94,14 @@ public final class Main extends Activity {
         if (first) {
             Executor io = Executors.newSingleThreadExecutor(), slow = Executors.newSingleThreadExecutor();
             core = new Core(new File(getFilesDir(), "mdink"), new Files(getApplicationContext()), OUT, io, slow);
-            talk = new Talk(core, OUT, Pipe.dial(Pipe.PORT), Executors.newSingleThreadExecutor());
+            File home = new File(getFilesDir(), "mdink");
+            account = new Account(new File(home, "chatgpt"), "https://auth.openai.com", "https://api.openai.com/v1");
+            gpt = new Gpt(account, new File(home, "talks"));
+            talk = new Talk(core, OUT, gpt);
+            away = Executors.newSingleThreadExecutor();
+            if (!account.ready()) for (String k : new String[]{"code", "with", "agent", "models"}) core.set("talk." + k, "");  // some are of older versions
         }
-        voice = new Voice(this, OUT);
+        voice = new Voice(this, OUT, core);
         getWindow().setDecorFitsSystemWindows(false);
         root = new FrameLayout(this);
         root.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() { @Override public WindowInsets onApplyWindowInsets(View v, WindowInsets w) {
@@ -96,13 +109,13 @@ public final class Main extends Activity {
             v.setPadding(i.left, i.top, i.right, i.bottom);
             return WindowInsets.CONSUMED;
         } });
-        web = new WebView(this);
+        web = new Page(this);
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
         s.setAllowFileAccess(false);
         s.setAllowContentAccess(false);
         s.setGeolocationEnabled(false);
-        s.setBlockNetworkLoads(true);  // the permission is for mdink-talk alone; a document must never reach the network
+        s.setBlockNetworkLoads(true);  // the permission is for ChatGPT alone, once the user has signed in; a document cannot reach the network
         s.setTextZoom(100);  // the page has its own sizes
         web.setBackgroundColor(Color.TRANSPARENT);
         web.addJavascriptInterface(new Bridge(), "App");
@@ -128,17 +141,59 @@ public final class Main extends Activity {
         else if (!last.isEmpty()) core.open(last, true);
         else tell("home", "null");
         if (!first && !core.get("folder").isEmpty()) tell("files", "null");
-        if (!again) code(i);
     }
 
     private static final Core.Out OUT = new Core.Out() { @Override public void event(String name, String json) { relay(name, json); } };
 
-    /** mdink-talk hands over its code. Any app could do that, so the page asks before it connects, unless it knows the code already. */
-    private void code(Intent i) {
-        Uri u = Intent.ACTION_VIEW.equals(i.getAction()) ? i.getData() : null;
-        if (u == null || !"mdink".equals(u.getScheme()) || !"talk".equals(u.getHost())) return;
-        String c = Talk.clean(u.getQueryParameter("code"));
-        if (c.length() == 16) tell("code", Json.of("code", c, "known", c.equals(core.get("talk.code"))));
+    // ---- the user's ChatGPT account
+
+    /** OpenAI's page, in the user's own browser, as a sheet over mdink: so mdink stays awake and hears at once when the user is done. */
+    private void signIn(final boolean other) {
+        away.execute(new Runnable() { @Override public void run() {
+            try {
+                final Uri u = Uri.parse(account.begin(other, new Account.After() {
+                    @Override public void coming() { OUT.event("account", Json.of("coming", true)); }
+                    @Override public void in(String email) { if (other) gpt.forget(); OUT.event("account", Json.of("in", true, "email", email)); shut(); names(); }
+                    @Override public void not(String why) { OUT.event("account", Json.of("why", why)); shut(); }
+                }));
+                hand.post(new Runnable() { @Override public void run() {
+                    Intent i = new Intent(Intent.ACTION_VIEW, u);
+                    Bundle b = new Bundle();
+                    b.putBinder("android.support.customtabs.extra.SESSION", null);
+                    Rect w = getWindowManager().getCurrentWindowMetrics().getBounds();
+                    String x = "androidx.browser.customtabs.extra.";  // browsers that do not know these open a whole tab
+                    i.putExtras(b).putExtra(x + "INITIAL_ACTIVITY_HEIGHT_PX", w.height() * 9 / 10).putExtra(x + "INITIAL_ACTIVITY_WIDTH_PX", Math.min(w.width() / 2, (int) (480 * getResources().getDisplayMetrics().density)));
+                    ResolveInfo r = getPackageManager().resolveActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://example.com/")).addCategory(Intent.CATEGORY_BROWSABLE), PackageManager.ResolveInfoFlags.of(PackageManager.MATCH_DEFAULT_ONLY));
+                    if (r != null && r.activityInfo != null && !r.activityInfo.packageName.equals("android")) i.setPackage(r.activityInfo.packageName);  // OpenAI wants the browser, also where the ChatGPT app would take it
+                    try { try { startActivityForResult(i, SIGN); } catch (ActivityNotFoundException e) { startActivityForResult(i.setPackage(null), SIGN); } }
+                    catch (ActivityNotFoundException e) { account.cancel(); tell("account", Json.of("why", "This device has no browser to sign in with")); }
+                } });
+            } catch (IOException e) { OUT.event("account", Json.of("why", Core.why(e))); }
+        } });
+    }
+
+    /** Signed in, or not: the browser's sheet has nothing more to say. */
+    private static void shut() {
+        final Main m = now;
+        if (m != null) m.runOnUiThread(new Runnable() { @Override public void run() { m.finishActivity(SIGN); } });
+    }
+
+    private void signOut() {
+        away.execute(new Runnable() { @Override public void run() {
+            gpt.stop();
+            boolean told = false;
+            try { told = account.leave(); } catch (IOException e) { trouble("sign-out: " + e); }
+            gpt.forget();
+            core.set("talk.models", "");
+            OUT.event("account", Json.of("in", false, "told", told));
+        } });
+    }
+
+    /** Which models there are for this account. */
+    private static void names() {
+        if (account.ready()) away.execute(new Runnable() { @Override public void run() {
+            try { core.set("talk.models", gpt.models()); OUT.event("models", "null"); } catch (IOException | RuntimeException e) { /* then those that are known */ }
+        } });
     }
 
     // ---- when something goes wrong, it should be possible to say what
@@ -153,7 +208,7 @@ public final class Main extends Activity {
 
     private String health() {
         PackageInfo v = WebView.getCurrentWebViewPackage();
-        StringBuilder b = new StringBuilder("mdink 0.1.6 on Android " + Build.VERSION.RELEASE + ", " + Build.MODEL + ", WebView " + (v == null ? "none" : v.versionName) + "\n");
+        StringBuilder b = new StringBuilder("mdink 0.2.2 on Android " + Build.VERSION.RELEASE + ", " + Build.MODEL + ", WebView " + (v == null ? "none" : v.versionName) + "\n");
         synchronized (TROUBLE) { for (String t : TROUBLE) b.append("- ").append(t).append('\n'); }
         for (ApplicationExitInfo x : getSystemService(ActivityManager.class).getHistoricalProcessExitReasons(getPackageName(), 0, 5))
             if (x.getReason() == ApplicationExitInfo.REASON_ANR || x.getReason() == ApplicationExitInfo.REASON_CRASH || x.getReason() == ApplicationExitInfo.REASON_CRASH_NATIVE) b.append("- ").append(new java.util.Date(x.getTimestamp())).append(": ").append(x.getDescription()).append('\n');
@@ -183,7 +238,6 @@ public final class Main extends Activity {
     @Override protected void onNewIntent(final Intent i) {
         super.onNewIntent(i);
         setIntent(i);
-        code(i);
         final Uri u = given(i);
         if (u != null) leaving(new Runnable() { @Override public void run() { open(u, i.getFlags(), false); } });
     }
@@ -203,6 +257,7 @@ public final class Main extends Activity {
         super.onResume();
         hand.removeCallbacks(look);
         hand.post(look);
+        voice.back();
         String f = core.get("folder");
         if (!f.isEmpty() && System.currentTimeMillis() - walked > 10000) { walked = System.currentTimeMillis(); core.folder(f, core.get("folder.name")); }
     }
@@ -266,6 +321,7 @@ public final class Main extends Activity {
     }
 
     @Override protected void onActivityResult(int what, int result, Intent data) {
+        if (what == SIGN) { hand.postDelayed(new Runnable() { @Override public void run() { if (account.waiting()) tell("account", Json.of("yet", true)); } }, 1000); return; }
         Uri u = result == RESULT_OK && data != null ? data.getData() : null;
         if (u == null) return;
         keep(u, RW);
@@ -305,19 +361,24 @@ public final class Main extends Activity {
         @JavascriptInterface public void oops(String what) { trouble(what); }
 
         // talking about the text
-        @JavascriptInterface public String talk(int a, int z, String focus, String who) { return talk.begin(a, z, focus, who); }
-        @JavascriptInterface public String ask(String text, String who) { return talk.ask(text, who); }
+        @JavascriptInterface public String talk(int a, int z) { return talk.begin(a, z); }
+        @JavascriptInterface public String ask(String text, String who, String focus, String part) { return talk.ask(text, who, focus, part); }
         @JavascriptInterface public String hush() { return talk.hush(); }
         @JavascriptInterface public String keep() { return talk.keep(); }
         @JavascriptInterface public String where() { return talk.where(); }
-        @JavascriptInterface public void models() { talk.models(); }
+        @JavascriptInterface public void models() { names(); }
         @JavascriptInterface public boolean fresh() { return talk.fresh(); }
         @JavascriptInterface public String now() { return talk.text(); }
-        @JavascriptInterface public void join(String code, String who) { talk.join(code, who); }
+        @JavascriptInterface public boolean account() { return account.ready(); }
+        @JavascriptInterface public String email() { return account.email(); }
+        @JavascriptInterface public void signIn(boolean other) { Main.this.signIn(other); }
+        @JavascriptInterface public void signOut() { Main.this.signOut(); }
         @JavascriptInterface public boolean ears() { return voice.can(); }
         @JavascriptInterface public void listen(final String lang, final int n) { hand.post(new Runnable() { @Override public void run() { voice.listen(lang, n); } }); }
         @JavascriptInterface public void deaf() { hand.post(new Runnable() { @Override public void run() { voice.deaf(); } }); }
         @JavascriptInterface public void speak(final String text, final String lang, final int n) { hand.post(new Runnable() { @Override public void run() { voice.speak(text, lang, n); } }); }
+        @JavascriptInterface public void voices(final String lang) { hand.post(new Runnable() { @Override public void run() { voice.voices(lang); } }); }
+        @JavascriptInterface public void more(final String lang) { hand.post(new Runnable() { @Override public void run() { voice.more(lang); } }); }
         @JavascriptInterface public void quiet() { hand.post(new Runnable() { @Override public void run() { voice.quiet(); } }); }
 
         /** The languages this device is set to, and English. */
@@ -332,15 +393,6 @@ public final class Main extends Activity {
         }
 
         @JavascriptInterface public void copy(final String text) { hand.post(new Runnable() { @Override public void run() { getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("mdink", text)); } }); }
-
-        /** Opens Termux, with a command ready to be pasted. */
-        @JavascriptInterface public void termux(final String command) {
-            copy(command);
-            hand.post(new Runnable() { @Override public void run() {
-                Intent i = getPackageManager().getLaunchIntentForPackage("com.termux");
-                if (i != null) startActivity(i); else tell("problem", Json.quote("Termux is not on this device. It is on F-Droid and on GitHub"));
-            } });
-        }
 
         @JavascriptInterface public String notices() {
             try (InputStream i = getAssets().open("notices.txt")) { return health() + "\n" + new String(all(i, 0), StandardCharsets.UTF_8); } catch (IOException e) { return health(); }
@@ -389,6 +441,32 @@ public final class Main extends Activity {
     }
 
     /** Gives the page its own files and the pictures of the open folder, and nothing else. */
+    /** Adds Talk to what Android offers for marked words. */
+    private static final class Page extends WebView {
+        private static final int TALK = 0x7d1;
+        Page(Context c) { super(c); }
+
+        @Override public ActionMode startActionMode(final ActionMode.Callback own, int type) {
+            if (type != ActionMode.TYPE_FLOATING || !core.has() || core.get("talk.off").equals("1")) return super.startActionMode(own, type);
+            return super.startActionMode(new ActionMode.Callback2() {
+                @Override public boolean onCreateActionMode(ActionMode m, Menu l) { return own.onCreateActionMode(m, l); }
+                @Override public boolean onPrepareActionMode(ActionMode m, Menu l) {
+                    boolean other = own.onPrepareActionMode(m, l);
+                    if (l.findItem(TALK) != null) return other;
+                    l.add(Menu.NONE, TALK, 0, "Talk").setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS);
+                    return true;
+                }
+                @Override public boolean onActionItemClicked(ActionMode m, MenuItem i) {
+                    if (i.getItemId() != TALK) return own.onActionItemClicked(m, i);
+                    OUT.event("mark", "null");  // the page unmarks the words, and that closes the menu
+                    return true;
+                }
+                @Override public void onDestroyActionMode(ActionMode m) { own.onDestroyActionMode(m); }
+                @Override public void onGetContentRect(ActionMode m, View v, Rect r) { if (own instanceof ActionMode.Callback2) ((ActionMode.Callback2) own).onGetContentRect(m, v, r); else super.onGetContentRect(m, v, r); }
+            }, type);
+        }
+    }
+
     private final class Client extends WebViewClient {
         @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) { return true; }
 

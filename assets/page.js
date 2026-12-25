@@ -12,9 +12,9 @@ function flag(c,on){B.classList[on?'add':'remove'](c)}
 W.onerror=function(m,u,l,c){m=m+' at '+String(u||'').replace(/.*\//,'')+':'+l+':'+c;App.oops(m);say('Something went wrong in mdink: '+m,null,true)}; // never in silence
 
 // ---- a line at the bottom, now and then with something to choose
-var sayT=0,offer=false; // offer: what stands there is mdink-talk's question
+var sayT=0;
 function say(text,acts,stay){
- var s=$('say');offer=false;W.clearTimeout(sayT);s.innerHTML='';s.hidden=!text;if(!text)return;s.appendChild(make('span','',text));
+ var s=$('say');W.clearTimeout(sayT);s.innerHTML='';s.hidden=!text;if(!text)return;s.appendChild(make('span','',text));
  each(acts||[],function(a){var b=make('button','',a[0]);b.addEventListener('click',function(){say('');a[1]()});s.appendChild(b)});
  if(!stay)sayT=W.setTimeout(function(){s.hidden=true},acts?9000:4000)}
 
@@ -68,7 +68,7 @@ function bar(){
 function show(first){ // another document, or the same one read again
  var r=call('page',!!first),i,b,n;if(!r){home();return}if(!first&&doc&&r.id!==doc.id){show(true);return}
  $('home').hidden=true;P.hidden=$('end').hidden=false;
- if(first){n=talk&&talk.changed&&!talk.open;if(talk)end(false,true);if(n)say('The new text was not kept.',[['Copy it',function(){App.copy(App.now())}]]);else if(!offer)say('');ed=null;flag('open',false);html={};els={};P.innerHTML='';write(false);find(false)}
+ if(first){n=talk&&talk.changed&&!talk.open;if(talk)end(false,true);if(n)say('The new text was not kept.',[['Copy it',function(){App.copy(App.now())}]]);else say('');ed=null;flag('open',false);html={};els={};P.innerHTML='';write(false);find(false)}
  draw(r);D.title=r.title||r.name;ends();
  if(first){W.scrollTo(0,0);for(i=0;r.at>0&&i<r.blocks.length;i++){b=r.blocks[i];if(b[2]>=r.at){n=els[b[0]];if(n)n.scrollIntoView();W.scrollBy(0,-64);break}}
   flag('away',false);if(r.restored)ask('Changes that were not saved are back.',[['Discard them',function(){App.reload()}],['Save',save]]);
@@ -216,13 +216,13 @@ function side(){
   b=rich('button',f[2]);if(b.textContent!==name.replace(/\.\w+$/,''))b.appendChild(make('small','',name));if(doc&&f[0]===doc.id){b.className='on';here=b}b.addEventListener('click',function(){go(f[0])});l.appendChild(b)});
  if(!n)l.appendChild(make('p','','No note is called that.'));if(here&&here.scrollIntoView&&!q)here.scrollIntoView({block:'center'})}
 
-// ---- talking it through with Claude or Codex: mark a passage, or nothing for the whole file; say what should change, watch it change, and keep it or not
-var talk=null,barred=false,picked=null,fading=0,agents=['claude','codex'],joining=false,
+// ---- talking it through with ChatGPT: mark a passage, or nothing for the whole file; say what should change, watch it change, and keep it or not
+var talk=null,barred=false,picked=null,fading=0,mouths={},
  chat=false,muted=App.get('talk.mute')==='1',left=null,said='',typed='',silent=0,hear=0,speaking=0,turns=0;
-var GET='D=${PREFIX:-$HOME/.local}/bin; mkdir -p "$D" && curl -fsSL https://raw.githubusercontent.com/mkarpowi/mdink/main/mdink-talk -o "$D/mdink-talk" && chmod +x "$D/mdink-talk" && "$D/mdink-talk"'; // in Termux itself, only $PREFIX/bin is searched for commands
-function top2(n){while(n&&n.parentNode!==P)n=n.parentNode;return n&&n.b?n:null}
-function wording(r,many){ // what is marked, with formulas as they are written
- var b=make('div'),o='';b.appendChild(r.cloneContents());each(b.querySelectorAll('.katex-html'),function(e){e.parentNode.removeChild(e)});
+function child(n){while(n&&n.parentNode!==P)n=n.parentNode;return n}
+function top2(n){n=child(n);return n&&n.b?n:null}
+function wording(r,many,fresh){ // what is marked, with formulas as they are written; fresh: among new words, without the old ones
+ var b=make('div'),o='';b.appendChild(r.cloneContents());if(fresh)each(b.querySelectorAll('del'),function(e){e.parentNode.removeChild(e)});each(b.querySelectorAll('.katex-html'),function(e){e.parentNode.removeChild(e)});
  each(b.querySelectorAll('.katex-mathml'),function(e){var a=e.querySelectorAll('annotation')[0];if(a)e.textContent='$'+a.textContent+'$'});
  if(!many)return b.textContent;each(b.children,function(e){o+=e.textContent+'\n'});return o}
 function between(r){ // the pieces that a mark touches
@@ -236,31 +236,46 @@ function chosen(){ // on the page, or in the piece that is open for writing
  if(g.bad)return null;sync();if(g.bad||g.fresh)return null;return{a:g.a,z:g.z,f:g.t.value.slice(g.t.selectionStart,g.t.selectionEnd)}}
 function picked1(){return picked&&between(picked)}
 D.addEventListener('selectionchange',function(){ // on a touch screen the mark goes away a moment before the tap arrives
- var r=talk||ed?null:range();W.clearTimeout(fading);if(r){picked=r.cloneRange();flag('marked',true)}else fading=W.setTimeout(function(){picked=null;flag('marked',false)},450)});
-// whom to talk with: the program and one of its models, 'claude|opus'; the lists come from the programs themselves, through mdink-talk
-function whom(){var w=(App.get('talk.with')||App.get('talk.agent')||'')+'|',a=w.split('|');return agents.indexOf(a[0])>=0?a[0]+'|'+a[1]:(agents[0]||'claude')+'|'}
+ var r;if(talk){point();return}r=ed?null:range();W.clearTimeout(fading);if(r){picked=r.cloneRange();flag('marked',true)}else fading=W.setTimeout(function(){picked=null;flag('marked',false)},450)});
+// while talking: words that are highlighted, on the page or among the new ones, are what the next words are about
+function point(){
+ var s=W.getSelection&&W.getSelection(),r,i,j,c;if(!s||!s.rangeCount||s.isCollapsed)return;r=s.getRangeAt(0);i=child(r.startContainer);j=r.endContainer===P?i:child(r.endContainer);if(!i||!j)return;
+ if(i.b&&j.b)c=between(r);else{c={f:wording(r,i!==j,true),part:i.b?'':fresh1(i)}}
+ if(c&&c.f.trim()){c.r=r.cloneRange();words(c)}}
+function fresh1(e){var b=make('div');b.innerHTML=e.innerHTML;each(b.querySelectorAll('del'),function(x){x.parentNode.removeChild(x)});return b.textContent}
+function words(c){ // shows what it is about; nothing: about the whole passage
+ var g=talk;c=c&&c.f&&c.f.trim()?c:null;if(g){g.mark=c;if(c&&g.hint)tell('')}$('k-m').hidden=!c||!$('k-join').hidden;$('k-m').firstChild.textContent=c?'About \u201c'+c.f.trim().replace(/\s+/g,' ').slice(0,300)+'\u201d':'';
+ if(W.CSS&&CSS.highlights&&W.Highlight){if(c&&c.r)CSS.highlights.set('mark',new Highlight(c.r));else CSS.highlights['delete']('mark')}}
+function hint(){tell(talk.whole&&!talk.mark?'Highlight words to talk about just those.':'');talk.hint=true}
+function free(){var s=W.getSelection&&W.getSelection();if(range()||s&&s.rangeCount&&!s.isCollapsed&&child(s.getRangeAt(0).startContainer))s.removeAllRanges()} // the mark stays as a colour
+function marked(){if(!talk){var c=chosen()||picked1();if(c)begin(c);return}point();free();if($('k-join').hidden&&!chat)$('k-q').focus()} // Talk, in Android's own menu
+// the models of this account, the best first
+function models(){try{return JSON.parse(App.get('talk.models')||'[]')}catch(e){return[]}}
+function whom(){var w=App.get('talk.with'),l=models();return !l.length||l.some(function(m){return m[0]===w})?w:l[0][0]}
 function agent(){return whom()+'|'+(App.get('talk.answers')||'quick')}
 function lists(){ // the same choice in the settings and beside the words
- var l=[],v=whom(),a=v.split('|'),known=false;try{l=JSON.parse(App.get('talk.models')||'[]')}catch(e){}
- each(agents,function(n){if(!l.some(function(g){return g[0]===n}))l.push([n,called(n),[['','As set in '+(n==='claude'?'Claude Code':called(n))]]])});
- l=l.filter(function(g){return agents.indexOf(g[0])>=0});each(l,function(g){each(g[2],function(m){if(g[0]+'|'+m[0]===v)known=true})});
- each(['m-a','k-a'],function(i){var e=$(i);e.innerHTML='';if(!known)e.appendChild(choice(v,called(a[0])+': '+a[1]));
-  each(l,function(g){var o=make('optgroup');o.setAttribute('label',g[1]);each(g[2],function(m){o.appendChild(choice(g[0]+'|'+m[0],m[0]||i==='m-a'?m[1]:g[1]))});e.appendChild(o)});e.value=v});
+ var l=models();$('k-a').hidden=$('m-r').hidden=!l.length;each(['m-a','k-a'],function(i){var e=$(i);e.innerHTML='';each(l,function(m){e.appendChild(choice(m[0],m[1]))});e.value=whom()});
+ $('m-in').textContent=App.account()?'Sign out'+(App.email()?' '+App.email():''):'Sign in';
  $('m-q').value=App.get('talk.answers')||'quick';l=App.ears()?tongues():[];$('m-v').hidden=l.length<2;$('m-y').innerHTML='';
- each(l,function(t){var n=t;try{n=new Intl.DisplayNames([t],{type:'language'}).of(t.slice(0,2))}catch(e){}$('m-y').appendChild(choice(t,n.charAt(0).toUpperCase()+n.slice(1)))});$('m-y').value=tongue();locks()}
+ each(l,function(t){var n=t;try{n=new Intl.DisplayNames([t],{type:'language'}).of(t.slice(0,2))}catch(e){}$('m-y').appendChild(choice(t,n.charAt(0).toUpperCase()+n.slice(1)))});$('m-y').value=tongue();mouth();locks()}
+function reads(){return 'talk.read.'+tongue().split('-')[0]}
+function mouth(){ // who reads aloud: the device's own voices, for the language that is spoken
+ var l=mouths[tongue()],k=App.get(reads()),e=$('m-w');$('m-u').hidden=!l||!App.ears();if(!l)return;
+ e.innerHTML='';e.appendChild(choice('','As set in Android'));each(l,function(v){e.appendChild(choice(v[0],v[1]))});e.appendChild(choice('+','More voices…'));e.value=l.some(function(v){return v[0]===k})?k:''}
+function sample(){hush1();deaf();speaking=++turns;App.speak(({en:'This is how I will read to you.',pl:'Tak będę ci czytać.',de:'So werde ich dir vorlesen.',fr:'Voici comment je te ferai la lecture.',es:'Así te voy a leer.',it:'Ecco come leggerò per te.'})[tongue().split('-')[0]]||'1, 2, 3.',tongue(),speaking);signs()}
 function choice(v,t){var o=make('option','',t);o.setAttribute('value',v);return o}
 function locks(){var no=!!(talk&&talk.open);$('m-a').disabled=$('k-a').disabled=$('m-q').disabled=no;$('m-n').disabled=no||!doc||doc.foreign}
-function called(a){return a.charAt(0).toUpperCase()+a.slice(1)}
+function alone(){flag('alone',App.get('talk.off')==='1');$('m-o').value=App.get('talk.off')} // mdink is whole without Talk
 function begin(c){ // without a passage: the whole file
- var r;if(!doc||doc.foreign||talk)return;if(ed){leave();if(ed)return}
- r=call('talk',c?c.a:-1,c?c.z:-1,c?c.f:'',agent());if(r.no){say(r.no);return}
+ var r;if(!doc||doc.foreign||talk||has('alone'))return;if(ed){leave();if(ed)return}
+ r=call('talk',c?c.a:-1,c?c.z:-1);if(r.no){say(r.no);return}
  say('');sheet(false);if(!$('find').hidden)find(false);if(has('panel'))panel(false);
  talk={a:r.a,z:r.z,whole:!c,parts:[],open:false,changed:false,id:0,v:0,next:'',seen:true,at:-1};
  if(W.getSelection&&W.getSelection().removeAllRanges)W.getSelection().removeAllRanges();picked=null;flag('marked',false);
- lists();App.models();flag('talking',true);flag('away',false);$('talk').hidden=false;$('k-q').value='';tell('');draw(doc);join(!r.linked);
+ lists();App.models();flag('talking',true);flag('away',false);$('talk').hidden=false;$('k-q').value='';if(c){c.a=r.a;c.z=r.z}words(c);hint();draw(doc);join(!r.linked);
  if(c)see(P.querySelectorAll('.in')[0]);if(r.linked&&App.get('talk.voice')==='1')voice(true);else if(r.linked)$('k-q').focus()}
-function join(yes){$('k-join').hidden=!yes;$('k-in').hidden=$('k-do').hidden=yes;signs()}
-function tell(s,bad){var e=$('k-r');e.textContent=s;e.className=bad?'bad':'';$('k-t').hidden=!bad||!/Termux/.test(s)}
+function join(yes){$('k-other').hidden=!App.email();$('k-use').hidden=yes;$('k-join').hidden=!yes;if(yes){if(talk.hint)tell('')}else if(!talk.id)hint();$('k-m').hidden=yes||!talk.mark;$('k-in').hidden=$('k-do').hidden=yes;signs()}
+function tell(s,bad){var e=$('k-r');if(talk)talk.hint=false;e.textContent=s;e.className=bad?'bad':''}
 function see(e){ // brings a place between the bar and the sheet
  if(!e)return;var r=e.getBoundingClientRect(),h=W.innerHeight-$('talk').getBoundingClientRect().height;if(!(h>160))h=W.innerHeight*.6;if(r.top<64||r.top>h-60||r.bottom>h&&r.bottom-r.top<h-80)W.scrollBy(0,r.top-Math.max(72,Math.min(h/3,h-20-(r.bottom-r.top))))}
 function place(l){ // the pieces that change, with old and new words; true if they are other ones than before
@@ -268,25 +283,27 @@ function place(l){ // the pieces that change, with old and new words; true if th
  g.parts=l.map(function(p){var o=old[p[0]+','+p[1]],e=o?o.e:make('div');if(!o)other=true;if(p[3]!=null){e.className='view '+p[2];e.innerHTML=p[3]}return{a:p[0],z:p[1],e:e}});return other}
 function answer(d){
  var g=talk,q;
- if(d.agents){agents=d.agents;if(joining){joining=false;say(agents.length?agents.map(called).join(' and ')+(agents.length>1?' are':' is')+' connected.'+(g?'':' Mark a passage, or tap Talk for the whole file.'):'Neither claude nor codex is installed in Termux.')}
-  App.models();lists();if(g&&!$('k-join').hidden){tell('');join(false);$('k-q').focus()}else if(g&&$('k-r').className)tell('');signs();return}
- if(d.off!=null){joining=false;if(!g)say(d.off+'.',null,true);else{if(!d.linked)join(true);tell(d.off+'.',true)}return}
  if(!g||d.id!==g.id||!g.open||d.v<g.v)return;g.v=d.v;
- if(d.parts){if(place(d.parts))draw(doc)}g.open=!d.done;g.changed=d.changed;tell(d.say||(d.done?'':'…'),d.bad);
+ if(d.parts){if(place(d.parts))draw(doc)}g.open=!d.done;if(d.done){if(d.bad&&g.last&&!g.mark)words(g.last);g.last=null} // not answered: the same words again
+ g.changed=d.changed;tell(d.say||(d.done?'':'…'),d.bad);if(d.kind==='out')join(true);$('k-t').className=d.kind==='limit'?'on':'';
  if(!g.seen&&g.parts.length){g.seen=true;g.at=0;see(g.parts[0].e)}signs();
  if(d.done&&g.next){q=g.next;g.next='';ask1(q)}else if(d.done&&chat&&!said)speak(d.say)}
 function ask1(q){
- var g=talk,r;q=q.trim();if(!g||!q)return;if(g.open){g.next=(g.next?g.next+'\n':'')+q;return} // said meanwhile: it goes with the next breath
- r=call('ask',q,agent());if(r.no)return;g.open=true;g.id=r.id;g.seen=false;tell('…');signs()}
+ var g=talk,r,c;q=q.trim();if(!g||!q)return;if(g.open){g.next=(g.next?g.next+'\n':'')+q;return} // said meanwhile: it goes with the next breath
+ c=g.mark;if(c&&c.a!=null&&!g.whole&&(c.a<g.a||c.z>g.z)){ // elsewhere: the talk moves there, unless something new is waiting here
+  if(g.changed){$('k-q').value=q;tell('Those words are outside the passage that has changed. Keep it or go back first.',true);signs();return}
+  r=call('talk',c.a,c.z);if(r.no){tell(r.no+'.',true);return}g.a=r.a;g.z=r.z;g.v=0;g.at=-1;place([]);draw(doc)}
+ r=call('ask',q,agent(),c?c.f.trim():'',c?(c.a!=null?App.source(c.a,c.z):c.part):'');if(r.no)return;free();words(null);g.last=c;g.open=true;g.id=r.id;g.seen=false;tell('…');signs()}
 function send(){var q=$('k-q').value;$('k-q').value='';typed='';left=null;if(q.trim())ask1(q);else if(talk&&talk.open)halt();signs()}
 function halt(){var d=call('hush');if(!talk||d.no!=null)return;talk.next='';d.id=talk.id;answer(d)}
 function moved(){ // another program has written the file: the passage may stand elsewhere now
+ words(null);
  var d=call('where'),g=talk,q;if(d.no==null){g.a=d.a;g.z=d.z;g.v=d.v;place(d.parts);g.changed=d.changed;if(g.open&&d.done){g.open=false;tell(d.say)}signs();q=g.next;if(!g.open&&q){g.next='';ask1(q)}return}
  q=g.changed;end(false,true);say(d.no+'.',q?[['Copy the new text',function(){App.copy(App.now())}]]:null,true)}
 function end(yes,quiet){
  var g=talk,r=null;if(!g)return;
  if(yes){if(g.open||!g.changed)return;r=call('keep');if(r.no){say(r.no+'.',[['Copy the new text',function(){App.copy(App.now())}]],true);return}}
- voice(false);App.hush();talk=null;flag('talking',false);$('talk').hidden=true;$('k-q').value='';draw(r||doc);
+ voice(false);App.hush();words(null);talk=null;flag('talking',false);$('talk').hidden=true;$('k-q').value='';draw(r||doc);
  if(yes)say('Kept.',[['Undo',function(){if(!talk)back(true)}]]);
  else if(g.changed&&!quiet){var id=doc.id;say('Your text is as it was.',[['Take the new one after all',function(){if(talk||!doc||doc.id!==id)return;if(ed)leave();var x=call('keep');if(x.no)say(x.no+'.');else draw(x)}]])}}
 function signs(){
@@ -297,18 +314,26 @@ function signs(){
  v.hidden=!App.ears();v.textContent=speaking?'Speaking':!chat?'Voice':muted?'Mic off':'Listening';v.className=speaking||chat&&!muted?'on':'';
  m.hidden=!chat;m.className=muted?'off':'';m.setAttribute('aria-label',muted?'The microphone is off. Turn it on (Ctrl+M)':'The microphone is on. Turn it off (Ctrl+M)');
  l=tongues();$('k-y').textContent=tongue().slice(0,2).toUpperCase();$('k-y').hidden=!chat||l.length<2}
-function offered(x){ // mdink-talk has sent its code
- function go(){joining=true;App.join(x.code,agent())}
- if(x.known)go();else say('Connect mdink with Claude and Codex in Termux?',[['Connect',go],['No',function(){}]],true);offer=!x.known}
+function account(x){ // what became of signing in or out
+ var g=talk;if(x.coming||x.yet){if(g&&!App.account())tell(x.coming?'Signing you in…':'You are not signed in yet.');return}lists();
+ if(x.why){if(g){join(!App.account());tell(x.why+'.',true)}else say(x.why+'.',null,true);return}
+ if(!x['in']){if(g)join(true);say(x.told?'Signed out. What you talked about is forgotten here.':'Signed out here, but ChatGPT could not be told. You can disconnect mdink in its settings.',x.told?null:[['Open them',usage]],true);return}
+ if(g){tell('');join(false);$('k-q').focus()}
+ if(App.get('talk.hello')!=='1'){App.set('talk.hello','1');say('You’re using your ChatGPT plan. What you ask here counts toward it; you can manage that in ChatGPT’s settings.',[['Got it',function(){}],['Manage usage',usage]],true)}
+ else say('Signed in'+(x.email?' as '+x.email:'')+'.')}
+function usage(){App.go('https://chatgpt.com/settings/usage')}
+function signin(other){if(talk)tell('Waiting for you to sign in…');App.signIn(!!other)}
 each(['pill','b-talk'],function(i){$(i).addEventListener('mousedown',function(ev){ev.preventDefault()})});
 on2('pill',function(){var c=chosen()||picked1();if(c)begin(c)});on2('b-talk',function(){if(talk)end(false);else begin(ed&&ed.t.selectionStart===ed.t.selectionEnd?null:chosen()||picked1())});
 on2('k-go',send);on2('k-ok',function(){end(true)});on2('k-n',function(){end(false)});
 each(['m-a','k-a'],function(i){$(i).addEventListener('change',function(){App.set('talk.with',$(i).value);lists()})});$('m-q').addEventListener('change',function(){App.set('talk.answers',$('m-q').value)});
-$('m-y').addEventListener('change',function(){App.set('talk.tongue',$('m-y').value);signs();if(chat)voice(true)});
+$('m-y').addEventListener('change',function(){App.set('talk.tongue',$('m-y').value);mouth();App.voices(tongue());signs();if(chat)voice(true)});
+$('m-w').addEventListener('change',function(){var v=$('m-w').value;if(v==='+'){mouth();App.more(tongue())}else{App.set(reads(),v);sample()}});
 on2('m-n',function(){sheet(false);if(App.fresh()){if(talk)tell('This is a new conversation.');else say('The next Talk about this document starts from nothing.')}});
-on2('k-c',function(){var g=talk;g.at=(g.at+1)%g.parts.length;see(g.parts[g.at].e);signs()});
-on2('k-on',function(){tell('');joining=true;App.join($('k-code').value,agent())});on2('k-open',function(){App.termux('mdink-talk')});on2('k-t',function(){App.termux('mdink-talk')});on2('k-get',function(){App.copy(GET);tell('Copied. Paste it in Termux.')});
-$('k-code').addEventListener('keydown',function(ev){if(ev.key==='Enter'){ev.preventDefault();$('k-on').click()}});
+on2('k-x',function(){words(null);free()});on2('k-c',function(){var g=talk;g.at=(g.at+1)%g.parts.length;see(g.parts[g.at].e);signs()});
+on2('k-on',function(){signin()});on2('k-other',function(){signin(true)});on2('k-t',usage);on2('m-in',function(){if(App.account()){if(talk)end(false);App.signOut()}else signin()});
+on2('k-not',function(){end(false);App.set('talk.off','1');alone();say('Talk is off. Settings can turn it on.')});
+$('m-o').addEventListener('change',function(){App.set('talk.off',$('m-o').value);if(talk&&$('m-o').value)end(false);alone();lists()});
 $('k-q').addEventListener('input',function(){if(chat&&!muted)voice(false);signs()}); // typing: then by hand, unless the microphone is off anyway
 $('k-q').addEventListener('keydown',function(ev){if(ev.isComposing||ev.key!=='Enter'||ev.shiftKey)return;ev.preventDefault();if(ev.ctrlKey||ev.metaKey)end(true);else if($('k-q').value.trim())send()});
 
@@ -366,7 +391,7 @@ each($('theme').children,function(b){b.addEventListener('click',function(){theme
 on2('face',function(){hold(function(){face=face==='sans'?'serif':'sans';flag('sans',face==='sans')});App.set('face',face)});on2('src',function(){sheet(false);code()});on2('pr',function(){sheet(false);print1()});
 each([['gl',-1],['gr',1]],function(g){var e=$(g[0]),x=null,w0;e.addEventListener('pointerdown',function(ev){x=ev.clientX;w0=P.getBoundingClientRect();w0=w0.right-w0.left-44;if(e.setPointerCapture)e.setPointerCapture(ev.pointerId)});
  e.addEventListener('pointermove',function(ev){if(x==null)return;var v=Math.round((w0+2*g[1]*(ev.clientX-x))/(size*(face==='sans'?.5:.42)));hold(function(){wide=Math.max(20,Math.min(ALL,v))})});e.addEventListener('pointerup',function(){x=null;keep()});e.addEventListener('pointercancel',function(){x=null})});
-function sheet(yes){$('aa').hidden=!yes;if(yes){fit();lists();App.models()}}
+function sheet(yes){$('aa').hidden=!yes;if(yes){fit();lists();if(App.get('talk.off')!=='1')App.models();if(App.ears()&&App.get('talk.off')!=='1')App.voices(tongue())}}
 function print1(){if(!doc)return;leave();each(P.querySelectorAll('.tx,pre[data-lang]'),set);W.setTimeout(function(){App.print(doc.title||doc.name)},300)}
 
 // ---- hands
@@ -400,7 +425,7 @@ function goBack(){ // what Back closes first; false: nothing left to close here
 W.on=function(what,x){
  if(what==='opened')show(true);
  else if(what==='followed'){if(ed)leave();if(talk)moved();show(false)}
- else if(what==='talk')answer(x);else if(what==='ear')heard(x);else if(what==='spoke'){if(x.n===speaking){speaking=0;listen();signs()}}else if(what==='code')offered(x);else if(what==='models')lists();
+ else if(what==='talk')answer(x);else if(what==='ear')heard(x);else if(what==='spoke'){if(x.n===speaking){speaking=0;listen();signs()}}else if(what==='account')account(x);else if(what==='mark')marked();else if(what==='models')lists();else if(what==='voices'){mouths[x.lang]=x.all;mouth()}
  else if(what==='home')home();
  else if(what==='night')colours();
  else if(what==='files'){var n=list&&list.files.length,r=doc&&call('around');list=call('files');
@@ -412,4 +437,4 @@ W.on=function(what,x){
  else if(what==='problem'){say(x,null,true);if(!doc)home()}
  else if(what==='folder'){tab='files';panel(true)}
  else if(what==='leaving'){sync();mark()}};
-theme=App.get('theme')||'auto';face=App.get('face')||'serif';flag('sans',face==='sans');colours();if(App.get('dock')&&W.innerWidth>=900)panel(true);App.ready();
+theme=App.get('theme')||'auto';face=App.get('face')||'serif';flag('sans',face==='sans');colours();alone();if(App.get('dock')&&W.innerWidth>=900)panel(true);App.ready();

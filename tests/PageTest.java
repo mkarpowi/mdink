@@ -6,23 +6,23 @@ import java.net.URLDecoder;
 import java.nio.file.*;
 import java.util.*;
 
-/** Stands in for mdink-talk and whom it talks to. */
-class FakeWire implements Talk.Dial, Talk.Wire {
-    Talk.Ear ear; boolean off; String passage = "", rest; int id; final List<String> told = new ArrayList<>(); final Set<String> docs = new LinkedHashSet<>();
-    @Override public Talk.Wire open(String code, Talk.Ear e) throws IOException { if (off) throw new IOException("mdink-talk is not running. Start it in Termux"); if (!code.equals("AAAABBBBCCCCDDDD")) throw new Talk.Refused("The code does not fit"); ear = e; return this; }
-    @Override public List<String> agents() { return Arrays.asList("claude", "codex"); }
-    @Override public boolean dead() { return off; }
-    @Override public void close() { }
-    private void say(Object... kv) { ear.hear(Json.read(Json.of(kv))); }
-    void more() { String r = rest; rest = null; if (r != null) { say("id", id, "reply", r); say("id", id, "done", true, "why", ""); } }
-    @Override public void send(String json) {
-        Map<String, Object> m = Json.read(json); if (m.get("do").equals("models")) { ear.hear(Json.read(Json.of("models", "[[\"claude\",\"Claude\",[[\"\",\"As set in Claude Code\"],[\"opus\",\"Opus 9\"],[\"haiku\",\"Haiku 9\"]]],[\"codex\",\"Codex\",[[\"\",\"As set in Codex\"],[\"gpt-9\",\"GPT-9\"]]]]"))); return; }
-        docs.add(String.valueOf(m.get("doc"))); told.add(m.get("do") + " " + m.get("agent") + ("|" + m.get("model") + "|" + (Boolean.TRUE.equals(m.get("careful")) ? "careful" : "") + (Boolean.TRUE.equals(m.get("fresh")) ? " fresh" : "") + (m.get("kept") == null ? "" : " kept=" + m.get("kept"))) + (m.containsKey("text") ? " " + m.get("text") : "")); if (m.get("do").equals("stop")) rest = null; if (!m.get("do").equals("ask")) return;
-        String t = (String) m.get("text"), q = t.substring(t.lastIndexOf('\n') + 1); id = ((Double) m.get("id")).intValue(); int a = t.indexOf("<passage>\n"); if (a >= 0) passage = t.substring(a + 10, t.indexOf("\n</passage>"));
-        String all = q.startsWith("louder") ? "<mdink-text>\n" + passage.toUpperCase() + "\n</mdink-text>\nMade it loud." : q.startsWith("places") ? "<mdink-old>first</mdink-old><mdink-new>1st</mdink-new>\n<mdink-old>Last one.</mdink-old>\n<mdink-new>Last one.\n\nAdded.</mdink-new>\nTwo places." : q.equals("fail") ? "" : "You said: " + q;
+/** Stands in for ChatGPT and the user's account there. */
+class FakeMind implements Talk.Mind {
+    static final String NAMES = "[[\"gpt-9\",\"GPT-9\"],[\"gpt-8\",\"GPT-8 small\"]]";
+    Talk.Ear ear; boolean in; String mail = "", with = "", passage = "", rest; int id; final List<String> told = new ArrayList<>(); final Set<String> docs = new LinkedHashSet<>();
+    @Override public boolean ready() { return in; }
+    @Override public void stop() { told.add("stop"); rest = null; }
+    void more() { String r = rest; rest = null; if (r != null) { ear.hear(id, r); ear.done(id, "", ""); } }
+    @Override public void ask(Talk.Question m, Talk.Ear e) {
+        ear = e; id = m.id; docs.add(m.doc); told.add("ask " + m.model + "|" + (m.careful ? "careful" : "") + (m.fresh ? " fresh" : "") + (m.kept == null ? "" : " kept=" + m.kept) + " " + m.text);
+        if (!in) { e.done(id, "Your sign-in has run out. Sign in again", "out"); return; }
+        if (!m.all && !with.equals(m.model)) { e.again(id); return; }
+        with = m.model; String t = m.text, q = t.substring(t.lastIndexOf('\n') + 1); int a = t.indexOf("<passage>\n"); if (a >= 0) passage = t.substring(a + 10, t.indexOf("\n</passage>"));
+        String all = q.startsWith("louder") ? "<mdink-text>\n" + passage.toUpperCase() + "\n</mdink-text>\nMade it loud." : q.startsWith("places") ? "<mdink-old>first</mdink-old><mdink-new>1st</mdink-new>\n<mdink-old>Last one.</mdink-old>\n<mdink-new>Last one.\n\nAdded.</mdink-new>\nTwo places." : q.equals("fail") || q.equals("limit") ? "" : "You said: " + q;
         if (q.startsWith("louder")) passage = passage.toUpperCase(); if (q.startsWith("places")) passage = passage.replace("first", "1st").replace("Last one.", "Last one.\n\nAdded.");
-        if (q.endsWith("slowly")) { say("id", id, "reply", all.substring(0, all.length() / 2)); rest = all.substring(all.length() / 2); return; }
-        for (int i = 0; i < all.length(); i += 9) say("id", id, "reply", all.substring(i, Math.min(all.length(), i + 9))); say("id", id, "done", true, "why", q.equals("fail") ? "no credit" : "");
+        if (q.endsWith("slowly")) { ear.hear(id, all.substring(0, all.length() / 2)); rest = all.substring(all.length() / 2); return; }
+        for (int i = 0; i < all.length(); i += 9) ear.hear(id, all.substring(i, Math.min(all.length(), i + 9)));
+        if (q.equals("limit")) ear.done(id, "You have reached a limit of your ChatGPT plan, or the one set for mdink", "limit"); else ear.done(id, q.equals("fail") ? "no credit" : "", "");
     }
 }
 
@@ -33,8 +33,8 @@ public class PageTest {
         new ProcessBuilder("mkfifo", fifo.getPath()).start().waitFor();
         final List<String> ev = new ArrayList<>(), asked = new ArrayList<>(); final CoreTest.Files2 disk = new CoreTest.Files2(notes);
         Core core = new Core(w.resolve("app").toFile(), disk, (n, j) -> ev.add(n + "\t" + j), Runnable::run, Runnable::run);
-        final FakeWire wire = new FakeWire(); final Talk talk = new Talk(core, (n, j) -> ev.add(n + "\t" + j), wire, Runnable::run);
-        String own = " ready pick pickFolder create go look print oops night notices tall ears listen deaf speak quiet tongues copy termux ", all = "page around recent files source edit insert tick step get set seen open save reload follow talk ask hush keep where now join models fresh" + own;
+        final FakeMind mind = new FakeMind(); final Talk talk = new Talk(core, (n, j) -> ev.add(n + "\t" + j), mind);
+        String own = " ready pick pickFolder create go look print oops night notices tall ears listen deaf speak quiet voices more tongues copy signIn signOut ", all = "page around recent files source edit insert tick step get set seen open save reload follow talk ask hush keep where now account email models fresh" + own;
         ProcessBuilder b = new ProcessBuilder("sh", "-c", "ulimit -v 1500000; exec stdbuf -oL mutool run \"$@\"", "sh", here.resolve("tests/run1.js").toString(), fifo.getPath(), a.length > 2 ? a[2] : "1200", a.length > 3 ? a[3] : "800", here.toString(), a[0], a.length > 4 ? a[4] : "0"); b.redirectErrorStream(true); Process p = b.start(); int bad = 0; boolean ended = false, night = false;
         try (BufferedReader r = new BufferedReader(new InputStreamReader(p.getInputStream(), "UTF-8"))) {
             for (String l; (l = r.readLine()) != null; ) {
@@ -53,17 +53,21 @@ public class PageTest {
                         case "saveAs": core.saveAs(notes.resolve(x[1]).toString(), core.id()); break;
                         case "new": Files.write(notes.resolve(x[1]), new byte[0]); core.fresh(notes.resolve(x[1]).toString()); break;
                         case "readonly": disk.readOnly = x[1].equals("1"); break;
-                        case "more": wire.more(); break;
-                        case "docs": out = String.join(" ", wire.docs); break;
-                        case "told": out = String.join("\n=====\n", wire.told); wire.told.clear(); break;
-                        case "gone": wire.off = x[1].equals("1"); if (wire.off) wire.ear.gone(); break;
+                        case "more": mind.more(); break;
+                        case "docs": out = String.join(" ", mind.docs); break;
+                        case "told": out = String.join("\n=====\n", mind.told); mind.told.clear(); break;
+                        case "in": mind.in = true; mind.mail = x[1]; ev.add("account\t" + Json.of("in", true, "email", x[1])); core.set("talk.models", FakeMind.NAMES); ev.add("models\tnull"); break;  // as Main does
+                        case "mark": ev.add("mark\tnull"); break;
+                        case "coming": case "yet": ev.add("account\t" + Json.of(x[0], true)); break;
+                        case "not": ev.add("account\t" + Json.of("why", x[1])); break;
+                        case "out": mind.in = false; if (!x[1].isEmpty()) ev.add("account\t" + Json.of("in", false, "told", x[1].equals("told"))); break;
                         case "night": night = x[1].equals("1"); break;
                         case "path": out = notes.resolve(x[1]).toString(); break;
                         case "asked": out = String.join(";", asked); asked.clear(); break;
                         case "call":
                             if (own.contains(" " + x[1] + " ")) { if (x[1].equals("night")) { out = "" + night; break; } if (x[1].equals("oops")) System.out.println("OOPS error " + x[2]); if (!x[1].equals("look") && !x[1].equals("ready")) asked.add(String.join(" ", Arrays.copyOfRange(x, 1, x.length))); out = "="; break; }
-                            if (x[1].equals("talk")) { out = "=" + talk.begin(Integer.parseInt(x[2]), Integer.parseInt(x[3]), x[4], x[5]); break; } if (x[1].equals("ask")) { out = "=" + talk.ask(x[2], x[3]); break; } if (x[1].equals("hush")) { out = "=" + talk.hush(); break; }
-                            if (x[1].equals("keep")) { out = "=" + talk.keep(); break; } if (x[1].equals("where")) { out = "=" + talk.where(); break; } if (x[1].equals("now")) { out = "=" + talk.text(); break; } if (x[1].equals("models")) { talk.models(); out = "="; break; } if (x[1].equals("fresh")) { out = "=" + talk.fresh(); break; } if (x[1].equals("join")) { talk.join(x[2], x[3]); out = "="; break; }
+                            if (x[1].equals("talk")) { out = "=" + talk.begin(Integer.parseInt(x[2]), Integer.parseInt(x[3])); break; } if (x[1].equals("ask")) { out = "=" + talk.ask(x[2], x[3], x[4], x[5]); break; } if (x[1].equals("hush")) { out = "=" + talk.hush(); break; }
+                            if (x[1].equals("keep")) { out = "=" + talk.keep(); break; } if (x[1].equals("where")) { out = "=" + talk.where(); break; } if (x[1].equals("now")) { out = "=" + talk.text(); break; } if (x[1].equals("models")) { if (mind.in) { core.set("talk.models", FakeMind.NAMES); ev.add("models\tnull"); } out = "="; break; } if (x[1].equals("account")) { out = "" + mind.in; break; } if (x[1].equals("email")) { out = "=" + mind.mail; break; } if (x[1].equals("fresh")) { out = "" + talk.fresh(); break; }
                             Method m = null; for (Method q : Core.class.getDeclaredMethods()) if (q.getName().equals(x[1]) && q.getParameterCount() == x.length - 2) m = q;
                             Object[] v = new Object[x.length - 2]; for (int i = 0; i < v.length; i++) { Class<?> t = m.getParameterTypes()[i]; v[i] = t == int.class ? (Object) Integer.parseInt(x[i + 2]) : t == boolean.class ? (Object) Boolean.parseBoolean(x[i + 2]) : x[i + 2]; if (t == boolean.class && !x[i + 2].matches("true|false")) throw new IllegalArgumentException("not a boolean: " + x[i + 2]); }
                             Object o = m.invoke(core, v); out = o instanceof Boolean ? o.toString() : "=" + (o == null ? "" : o); break;

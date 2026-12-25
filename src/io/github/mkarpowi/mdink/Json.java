@@ -5,7 +5,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-/** Just enough JSON to talk to the page and to mdink-talk. */
+/** Just enough JSON to talk to the page and to ChatGPT. */
 final class Json {
     private Json() { }
 

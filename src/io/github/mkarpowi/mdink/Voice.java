@@ -2,6 +2,7 @@ package io.github.mkarpowi.mdink;
 
 import android.Manifest;
 import android.app.Activity;
+import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.os.Bundle;
@@ -15,19 +16,22 @@ import android.view.textclassifier.TextLanguage;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 
 /** The device's own ears and mouth. It listens to one phrase, and only when the page has asked for it. All on the main thread. */
 final class Voice {
     static final int ASK = 9;
-    private final Activity a; private final Core.Out out;
+    private final Activity a; private final Core.Out out; private final Core core;
     private SpeechRecognizer ears;
     private TextToSpeech mouth;
     private int hearing, saying;  // the number of the turn; 0: none
     private String tongue = "";
-    private Runnable first;  // waits until the mouth is ready
+    private Runnable first, asked;  // these wait until the mouth is ready: what to say, and which voices there are
+    private int mouths, goes;  // the number of the mouth, and of the attempt to speak: later news of an older one does not count
+    private String away;  // the language whose voices are being looked after in Android's settings
     private boolean begun, able;  // the mouth has answered; and it can speak
 
-    Voice(Activity a, Core.Out out) { this.a = a; this.out = out; }
+    Voice(Activity a, Core.Out out, Core core) { this.a = a; this.out = out; this.core = core; }
 
     boolean can() { return SpeechRecognizer.isRecognitionAvailable(a); }
 
@@ -73,19 +77,26 @@ final class Voice {
 
     // ---- speaking
 
-    void speak(final String text, final String lang, final int n) {
-        saying = n;
-        if (mouth == null) mouth = new TextToSpeech(a, new TextToSpeech.OnInitListener() { @Override public void onInit(int s) {
+    private void wake() {
+        if (mouth != null) return;
+        final int mine = ++mouths;
+        mouth = new TextToSpeech(a, new TextToSpeech.OnInitListener() { @Override public void onInit(int s) {
+            if (mine != mouths) return;
             begun = true;  // without any speech engine this comes before the line above has ended
             able = s == TextToSpeech.SUCCESS;
-            Runnable r = first;
-            first = null;
-            if (r != null) a.runOnUiThread(r);
+            for (Runnable r : new Runnable[]{first, asked}) if (r != null) a.runOnUiThread(r);
+            first = asked = null;
         } });
+    }
+
+    void speak(final String text, final String lang, final int n) {
+        saying = n;
+        wake();
         if (begun && !able) { spoken(n); return; }
         final Runnable go = new Runnable() { @Override public void run() { new Thread("tongue") { @Override public void run() {
             final Locale l = guess(text, Locale.forLanguageTag(lang));
-            a.runOnUiThread(new Runnable() { @Override public void run() { say(text, l, n); } });
+            final android.speech.tts.Voice v = chosen(l);
+            a.runOnUiThread(new Runnable() { @Override public void run() { say(text, l, v, n); } });
         } }.start(); } };
         if (able) go.run(); else first = go;
     }
@@ -99,20 +110,77 @@ final class Voice {
         return l;
     }
 
-    private void say(String text, Locale l, final int n) {
+    /** Which voices can read this language? The answer comes as an event. */
+    void voices(final String lang) {
+        wake();
+        final Runnable go = new Runnable() { @Override public void run() { new Thread("voices") { @Override public void run() {
+            List<Voices.One> l = new ArrayList<>();
+            for (android.speech.tts.Voice v : all()) l.add(new Voices.One(v.getName(), v.getLocale(), v.getQuality(), v.isNetworkConnectionRequired()));
+            out.event("voices", Json.of("lang", lang, "all", Json.raw(Voices.list(l, Locale.forLanguageTag(lang)))));
+        } }.start(); } };
+        if (begun) go.run(); else asked = go;
+    }
+
+    /** Those that are on the device, or need nothing but the internet. */
+    private List<android.speech.tts.Voice> all() {
+        List<android.speech.tts.Voice> l = new ArrayList<>();
+        TextToSpeech m = mouth;
+        try {
+            Set<android.speech.tts.Voice> s = m == null || !able ? null : m.getVoices();
+            if (s != null) for (android.speech.tts.Voice v : s) if (v != null && (v.getFeatures() == null || !v.getFeatures().contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED))) l.add(v);
+        } catch (RuntimeException e) { /* an engine that cannot say: then there is only its usual voice */ }
+        return l;
+    }
+
+    /** The voice that was chosen for this language, if it is still there. */
+    private android.speech.tts.Voice chosen(Locale l) {
+        String code = core.get("talk.read." + l.getLanguage());
+        if (!code.isEmpty()) for (android.speech.tts.Voice v : all()) if (v.getName().equals(code)) return v;
+        return null;
+    }
+
+    /** Android's own page for voices: other engines, and more voices to download. */
+    void more(String lang) {
+        try { away = lang; a.startActivity(new Intent("com.android.settings.TTS_SETTINGS")); }
+        catch (ActivityNotFoundException | SecurityException e) { away = null; out.event("problem", Json.quote("Open Android's settings and search for text-to-speech")); }
+    }
+
+    /** mdink is in front again. If the voices were being looked after, the engine may be another one now. */
+    void back() {
+        if (away == null) return;
+        String l = away;
+        away = null;
+        hold();
+        voices(l);
+    }
+
+    private void hold() { if (mouth != null) mouth.shutdown(); mouth = null; first = asked = null; begun = able = false; mouths++; }
+
+    private void say(final String text, final Locale l, final android.speech.tts.Voice v, final int n) {
         if (saying != n || mouth == null) return;
         if (!able) { spoken(n); return; }
-        if (mouth.isLanguageAvailable(l) >= TextToSpeech.LANG_AVAILABLE) mouth.setLanguage(l);
+        if ((v == null || mouth.setVoice(v) != TextToSpeech.SUCCESS) && mouth.isLanguageAvailable(l) >= TextToSpeech.LANG_AVAILABLE) mouth.setLanguage(l);
+        final List<String> parts = cut(text, 1500);
+        final String own = ++goes + ":";
         mouth.setOnUtteranceProgressListener(new UtteranceProgressListener() {
-            private void end(final String id) { if (id != null && id.endsWith("!")) a.runOnUiThread(new Runnable() { @Override public void run() { spoken(Integer.parseInt(id.substring(0, id.length() - 1))); } }); }
+            private void end(String id, final boolean bad) {
+                if (id == null || !id.startsWith(own)) return;
+                final int i = Integer.parseInt(id.substring(own.length()));
+                if (bad && v != null || i == parts.size() - 1) a.runOnUiThread(new Runnable() { @Override public void run() {
+                    if (!own.equals(goes + ":")) return;
+                    if (bad && v != null) say(join(parts, i), l, null, n);  // such as one that needs the internet, without it: the usual voice reads on
+                    else spoken(n);
+                } });
+            }
             @Override public void onStart(String id) { }
-            @Override public void onDone(String id) { end(id); }
-            @Override public void onError(String id) { end(id); }
+            @Override public void onDone(String id) { end(id, false); }
+            @Override public void onError(String id) { end(id, true); }
         });
-        List<String> l1 = cut(text, 1500);
         mouth.stop();
-        for (int i = 0; i < l1.size(); i++) if (mouth.speak(l1.get(i), TextToSpeech.QUEUE_ADD, null, n + (i == l1.size() - 1 ? "!" : "")) != TextToSpeech.SUCCESS) { spoken(n); return; }
+        for (int i = 0; i < parts.size(); i++) if (mouth.speak(parts.get(i), TextToSpeech.QUEUE_ADD, null, own + i) != TextToSpeech.SUCCESS) { if (v != null) say(join(parts, i), l, null, n); else spoken(n); return; }
     }
+
+    private static String join(List<String> l, int from) { StringBuilder b = new StringBuilder(); for (String s : l.subList(from, l.size())) b.append(s); return b.toString(); }
 
     /** Long texts in parts that end where a sentence does. */
     private static List<String> cut(String s, int most) {
@@ -134,6 +202,6 @@ final class Voice {
     void close() {
         hearing = saying = 0;
         if (ears != null) { ears.destroy(); ears = null; }
-        if (mouth != null) { mouth.shutdown(); mouth = null; begun = able = false; }
+        hold();
     }
 }
