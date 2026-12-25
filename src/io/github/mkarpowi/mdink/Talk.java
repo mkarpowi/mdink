@@ -18,11 +18,13 @@ final class Talk {
         /** Returns at once; the answer comes through the ear. */
         void ask(Question q, Ear ear);
         void stop();
+        /** Forgets what was said about this document. */
+        void fresh(String doc);
     }
     /** id: which question it is about. again: it knows nothing yet, and has to be told everything. kind: "out" if nobody is signed in, "limit" if the plan is used up. */
     interface Ear { void hear(int id, String piece); void again(int id); void done(int id, String why, String kind); }
-    /** all: it is told everything; fresh: a new conversation; kept: what became of its last revision; text: what it needs to know, and at the end the user's own words. */
-    static final class Question { int id; String doc = "", model = "", rules = RULES, text = "", words = ""; boolean careful, all, fresh; Boolean kept; }
+    /** all: it is told everything; kept: what became of its last revision; text: what it needs to know, and at the end the user's own words. */
+    static final class Question { int id; String doc = "", model = "", rules = RULES, text = "", words = ""; boolean careful, all; Boolean kept; }
 
     static final String RULES = "You help an author revise a passage of their Markdown document while they talk to you. That passage, which may be the whole document, is the only text you can change.\n"
             + "When they ask for a change, send it in one of two ways, and then add one short sentence about what you did.\n"
@@ -79,7 +81,8 @@ final class Talk {
     synchronized boolean fresh() {
         Core.Passage x = core.passage(-1, -1);
         if (x == null || open) return false;
-        core.set("talk.anew", key(x.id)); told = null; kept = null;
+        mind.fresh(key(x.id)); told = null;
+        if (x.id.equals(keptOf)) kept = null;
         return true;
     }
 
@@ -107,8 +110,6 @@ final class Talk {
         String[] w = (agent + "|").split("\\|", -1);
         Question q = new Question();
         q.id = id; q.doc = key(p.id); q.model = w[0]; q.careful = w[1].equals("careful"); q.words = again ? "" : asked; q.all = told == null;
-        q.fresh = core.get("talk.anew").equals(q.doc);
-        if (q.fresh) core.set("talk.anew", "");
         if (q.all) { if (p.id.equals(keptOf)) q.kept = kept; kept = null; }
         q.text = said(text); told = now;
         mind.ask(q, ear);
@@ -210,7 +211,18 @@ final class Talk {
     /** The pieces of the page that are different now, each with its old and new words; or a place between two pieces, where z is a - 1. */
     static List<Part> parts(Core.Passage p, String text) {
         String[] o = p.text.split("\n", -1), n = text.split("\n", -1);
-        List<int[]> hs = Diff.places(o, n, 1500);
+        List<int[]> hs = new ArrayList<>();
+        for (int[] h : Diff.places(o, n, 1500)) {
+            if (lines(o, h[0], h[1]).trim().isEmpty() && lines(n, h[2], h[3]).trim().isEmpty()) {  // only empty lines: it shows between the pieces that they part or join
+                int a = h[0], z = h[1];
+                for (Markdown.Block b : p.blocks) { int s = b.start - p.a, e = b.end - p.a + 1; if (s < h[0]) a = s; if (e > h[1] && z == h[1]) z = e; }
+                h = new int[]{a, z, h[2] - (h[0] - a), h[3] + (z - h[1])};
+            }
+            int[] l = hs.isEmpty() ? null : hs.get(hs.size() - 1);
+            if (l == null || h[0] > l[1]) { hs.add(h.clone()); continue; }
+            if (h[0] < l[0]) { l[2] -= l[0] - h[0]; l[0] = h[0]; }
+            if (h[1] >= l[1]) { l[3] = h[3]; l[1] = h[1]; } else l[3] = h[3] + (l[1] - h[1]);
+        }
         List<Part> out = new ArrayList<>();
         for (int i = 0; i < hs.size(); ) {
             int[] first = hs.get(i), last = first;
@@ -231,7 +243,8 @@ final class Talk {
             i++;
             String was = lines(o, a, z), is = lines(n, first[2] - (first[0] - a), last[3] + (z - last[1]));
             String h = Diff.html(trim(was), trim(is));
-            if (h.contains("<ins>") || h.contains("<del>")) out.add(new Part(p.a + a, p.a + z - 1, kind.isEmpty() ? "p" : kind, h));
+            if (!h.contains("<ins") && !h.contains("<del")) h = Diff.html(a < z ? was + "\n" : "", first[2] - (first[0] - a) < last[3] + (z - last[1]) ? is + "\n" : "");  // the spaces at the end, then
+            if (h.contains("<ins") || h.contains("<del")) out.add(new Part(p.a + a, p.a + z - 1, kind.isEmpty() ? "p" : kind, h));
         }
         return out;
     }

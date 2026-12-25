@@ -24,6 +24,9 @@ public class CoreTest {
         }
     }
 
+    /** Not put off because the last look took long on a busy machine. */
+    static void look(Core c) { c.rest = Long.MIN_VALUE; c.check(); }
+
     public static void main(String[] a) throws Exception {
         final Path t = Files.createTempDirectory("mdink"), notes = t.resolve("notes"); final List<String> ev = Collections.synchronizedList(new ArrayList<String>());
         Files.createDirectories(notes.resolve("sub")); Files.createDirectories(notes.resolve("img"));
@@ -39,10 +42,10 @@ public class CoreTest {
         Core d = new Core(dir, disk, out, now, now); d.open(top); ok("closed by Android: the changes come back", d.page().contains("Last \\u003cem>word") && d.page().contains("\"restored\":true"), d.page()); ok("and the file was not touched", new String(Files.readAllBytes(Paths.get(top))).endsWith("Last.\n"), "");
         ev.clear(); c.save(false); ok("saves", ev.toString().equals("[saved]") && new String(Files.readAllBytes(Paths.get(top))).endsWith("Last *word*.\n") && c.page().contains("\"dirty\":false"), ev); ok("the version before is kept", new String(Files.readAllBytes(dir.toPath().resolve("before/" + Core.hash(top.getBytes("UTF-8"))))).endsWith("Last.\n"), "");
         ok("no safety copy left behind", dir.toPath().resolve("unsaved").toFile().list().length == 0, Arrays.toString(dir.toPath().resolve("unsaved").toFile().list()));
-        c.edit(4, 4, "Last *word*.", "Mine."); byte[] theirs = "# Theirs\n".getBytes(); Files.write(Paths.get(top), theirs); ev.clear(); c.check(); c.check(); ok("changed elsewhere: asks, once", ev.toString().equals("[conflict]"), ev); ev.clear(); c.save(false); ok("does not write over it", ev.toString().equals("[conflict]") && Arrays.equals(Files.readAllBytes(Paths.get(top)), theirs), ev);
+        c.edit(4, 4, "Last *word*.", "Mine."); byte[] theirs = "# Theirs\n".getBytes(); Files.write(Paths.get(top), theirs); ev.clear(); look(c); look(c); ok("changed elsewhere: asks, once", ev.toString().equals("[conflict]"), ev); ev.clear(); c.save(false); ok("does not write over it", ev.toString().equals("[conflict]") && Arrays.equals(Files.readAllBytes(Paths.get(top)), theirs), ev);
         d = new Core(dir, disk, out, now, now); d.open(top); ev.clear(); d.save(false); ok("nor after a restart", ev.toString().equals("[conflict]") && Arrays.equals(Files.readAllBytes(Paths.get(top)), theirs), ev);
         c.save(true); ok("mine, when asked for", new String(Files.readAllBytes(Paths.get(top))).endsWith("Mine.\n"), ""); c.edit(0, 0, "# Top", "# Mine"); Files.write(Paths.get(top), theirs); c.reload(); ok("or theirs", c.page().contains("Theirs") && c.page().contains("\"dirty\":false"), c.page()); ok("mine is still kept then", dir.toPath().resolve("before").toFile().list().length == 2, "");
-        ev.clear(); Files.write(Paths.get(top), "# Theirs 2\n\nNew.\n".getBytes()); c.check(); ok("with nothing unsaved the page follows", ev.toString().equals("[followed]") && c.page().contains("Theirs 2"), ev);
+        ev.clear(); Files.write(Paths.get(top), "# Theirs 2\n\nNew.\n".getBytes()); look(c); ok("with nothing unsaved the page follows", ev.toString().equals("[followed]") && c.page().contains("Theirs 2"), ev);
         c.edit(2, 2, "New.", "Newer."); disk.fail = true; ev.clear(); c.save(false); ok("a failed write says so", ev.toString().contains("Not saved: no space left") && c.page().contains("\"dirty\":true"), ev); disk.fail = false; d = new Core(dir, disk, out, now, now); d.open(top); ok("and nothing is lost", d.page().contains("Newer.") && dir.toPath().resolve("before").toFile().list().length == 2, d.page()); ev.clear(); d.save(false); ok("trying again works, also after a restart", ev.toString().equals("[saved]") && new String(Files.readAllBytes(Paths.get(top))).equals("# Theirs 2\n\nNewer.\n"), ev); c.save(true);
         c.edit(2, 2, "Newer.", "Newest."); disk.silent = true; ev.clear(); c.save(false); ok("a write that did nothing is noticed", ev.toString().contains("does not read back"), ev); disk.silent = false; c.save(false); ok("then it saves", new String(Files.readAllBytes(Paths.get(top))).contains("Newest."), "");
         c.edit(2, 2, "Newest.", "X."); c.step(true); ok("undone is clean again", c.page().contains("\"dirty\":false") && dir.toPath().resolve("unsaved").toFile().list().length == 0, c.page());

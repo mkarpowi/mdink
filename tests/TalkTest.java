@@ -18,7 +18,7 @@ public class TalkTest {
 
     static String some(Random r, int n, String from) { StringBuilder s = new StringBuilder(); for (int i = r.nextInt(n + 1); i > 0; i--) s.append(from.charAt(r.nextInt(from.length()))); return s.toString(); }
 
-    static String undo(String h, String keep, String drop) { return h.replaceAll("(?s)<" + drop + ">.*?</" + drop + ">", "").replaceAll("</?" + keep + ">", "").replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&amp;", "&"); }
+    static String undo(String h, String keep, String drop) { return h.replaceAll("(?s)<" + drop + "( class=\"[ns]\")?>.*?</" + drop + ">", "").replaceAll("</?" + keep + "( class=\"[ns]\")?>", "").replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&amp;", "&"); }
 
     static void compare() {
         Random r = new Random(5);
@@ -51,6 +51,26 @@ public class TalkTest {
         ok("a passage replaced line for line", wrong == 0, wrong); ok("read back from the file it is the same", endings == 0, endings); ok("one step back", undone == 0, undone);
         Doc d = new Doc("a\r\nb\nc\r\nd\n".getBytes()); d.put(0, 4, "a\nb\nc\nd\n", "a\nb\nX\nd\n"); ok("untouched lines keep their endings", d.text().equals("a\r\nb\nX\nd\n"), d.text().replace("\r", "\\r"));
         ok("an old text that is not there any more is refused", !d.put(0, 0, "zz", "y"), d.text());
+    }
+
+    static Core.Passage passage(String s) { Core.Passage p = new Core.Passage(); p.text = p.all = s; p.whole = true; p.z = s.split("\n", -1).length - 1; p.blocks.addAll(Markdown.page(s, Markdown.Links.NONE).blocks); return p; }
+    static String shown(String x, String y) { StringBuilder b = new StringBuilder(); for (Talk.Part q : Talk.parts(passage(x), y)) b.append(q.a).append('-').append(q.z).append(' ').append(q.html).append('|'); return b.toString(); }
+    static String bare(String s) { return s.replaceAll("[ \\t]+(?=\n|$)", "").replaceAll("\n+", "\n").trim(); }
+
+    /** Whatever Keep would change can be seen before. */
+    static void seen() {
+        String s = shown("one\n\ntwo", "one\ntwo"); ok("two paragraphs become one: shown", s.equals("0-2 one\n<del class=\"n\">\n</del>two|"), s); s = shown("one\ntwo", "one\n\ntwo"); ok("one becomes two", s.equals("0-1 one\n<ins class=\"n\">\n</ins>two|"), s);
+        s = shown("a line\nmore", "a line  \nmore"); ok("two spaces that break a line", s.contains("<ins class=\"s\">  </ins>"), s); s = shown("one\n\nlast", "one\n\nlast  "); ok("also at the very end", s.contains("<ins class=\"s\">  </ins>"), s); s = shown("- a\n- b", "- a\n  - b"); ok("an item that moves in", s.contains("<ins class=\"s\">  </ins>- b"), s);
+        s = shown("one\n\ntwo\n\nthree\n\nfour", "ONE\n\ntwo\nthree\n\nfour"); ok("beside a change of words", s.contains("<del>one</del><ins>ONE</ins>") && s.contains("two\n<del class=\"n\">\n</del>three") && !s.contains("four"), s); s = shown("a b", "a c"); ok("words are shown as ever", s.equals("0-0 a <del>b</del><ins>c</ins>|"), s);
+        Random r = new Random(11); String[] bit = {"one", "two words", "", "", "", "- item", "  - deeper", "end  ", "# Head", "> said", "```", " "}; int none = 0, order = 0, other = 0; String ex = "";
+        for (int k = 0; k < 30000; k++) {
+            List<String> l = new ArrayList<>(); for (int i = r.nextInt(9); i >= 0; i--) l.add(bit[r.nextInt(bit.length)]); String x = String.join("\n", l);
+            for (int i = r.nextInt(3); i >= 0; i--) { int at = r.nextInt(l.size() + 1); if (r.nextBoolean() || l.size() < 2 || at == l.size()) l.add(at, r.nextInt(3) > 0 ? "" : bit[r.nextInt(bit.length)]); else l.remove(at); } String y = String.join("\n", l);
+            Core.Passage p = passage(x); List<Talk.Part> q = Talk.parts(p, y); if (x.equals(y) != q.isEmpty()) { none++; ex = x + "=>" + y; }
+            String[] o = x.split("\n", -1); StringBuilder b = new StringBuilder(); int at = 0; for (Talk.Part t : q) { if (t.a < at) order++; for (; at < t.a && at < o.length; at++) b.append(o[at]).append('\n'); b.append(undo(t.html, "ins", "del")).append('\n'); at = Math.max(at, t.z + 1); } for (; at < o.length; at++) b.append(o[at]).append('\n');
+            if (!bare(b.toString()).equals(bare(y))) { other++; ex = x + "=>" + y + " :: " + b; }
+        }
+        ok("nothing changes unseen, in 30000 texts", none == 0, none + " " + ex); ok("one place after the other", order == 0, order); ok("and what is shown is what would be kept", other == 0, other + " " + ex);
     }
 
     static void answers() {
@@ -87,5 +107,5 @@ public class TalkTest {
         ok("none", Voices.list(l, Locale.forLanguageTag("de-DE")).equals("[]"), "");
     }
 
-    public static void main(String[] a) throws Exception { compare(); document(); answers(); voices(); System.out.println("BAD " + bad); System.exit(bad > 0 ? 1 : 0); }
+    public static void main(String[] a) throws Exception { compare(); document(); seen(); answers(); voices(); System.out.println("BAD " + bad); System.exit(bad > 0 ? 1 : 0); }
 }

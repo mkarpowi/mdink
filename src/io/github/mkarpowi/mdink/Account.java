@@ -34,7 +34,7 @@ import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * The user's ChatGPT account, as OpenAI lets open-source apps use it (developers.openai.com/siwc/token-sharing-open-source): the user signs in on OpenAI's own page in the
- * browser and allows mdink to use their plan; the browser comes back to this device alone, at 127.0.0.1. mdink sees no password, only keys that OpenAI can take back.
+ * browser and allows Inkwell to use their plan; the browser comes back to this device alone, at 127.0.0.1. Inkwell sees no password, only keys that OpenAI can take back.
  */
 final class Account {
     /** Nobody is signed in, or not any more. */
@@ -47,10 +47,11 @@ final class Account {
     private static final SecureRandom CHANCE = new SecureRandom();
 
     final String auth, api;
-    long patience = 60000;  // while mdink is behind the browser, Android may keep it off the network
+    long patience = 60000;  // while Inkwell is behind the browser, Android may keep it off the network
     private final File file;
     private final Map<String, String> kept = new HashMap<>();  // host, client, sub, email, id, access, until, refresh
     private ServerSocket door;
+    private int era, tries;  // which sign-in the keys belong to, and which attempt at one is the last: what comes late from an earlier one is thrown away
     private volatile Map<String, Object> signs;  // the keys that OpenAI signs with, fetched while the user is in the browser
     private final Object renewing = new Object();  // it takes a while, and nobody else should wait for it
 
@@ -88,7 +89,8 @@ final class Account {
         cancel();
         if (get("host").isEmpty()) synchronized (this) { kept.put("host", "urn:uuid:" + UUID.randomUUID()); save(); }
         final ServerSocket s = new ServerSocket(0, 5, InetAddress.getByAddress(new byte[]{127, 0, 0, 1}));
-        synchronized (this) { door = s; }
+        final int mine;
+        synchronized (this) { door = s; mine = tries; }
         final String state = chance(24), nonce = chance(24), proof = chance(48), back = "http://127.0.0.1:" + s.getLocalPort() + BACK, client = other || get("client").isEmpty() ? "" : get("client");
         String hash;
         try { hash = text(MessageDigest.getInstance("SHA-256").digest(proof.getBytes(StandardCharsets.US_ASCII))); } catch (GeneralSecurityException e) { throw new IOException(e); }
@@ -96,8 +98,8 @@ final class Account {
         k.setDaemon(true);
         k.start();
         Thread t = new Thread("sign-in") { @Override public void run() {
-            try (ServerSocket mine = s) {
-                Map<String, String> q = visit(mine, state);
+            try (ServerSocket own = s) {
+                Map<String, String> q = visit(own, state);
                 after.coming();
                 if (q.containsKey("error")) throw new IOException(q.get("error").equals("access_denied") ? "You did not allow it, so nothing has changed" : "ChatGPT did not sign you in: " + q.get("error"));
                 String named = q.get("client_id"), c = client.isEmpty() ? named : client;
@@ -105,20 +107,26 @@ final class Account {
                 Map<String, Object> m = patient(false, "grant_type", "authorization_code", "client_id", c, "code", q.get("code"), "code_verifier", proof, "redirect_uri", back, "resource", api);
                 Map<String, Object> who = check(String.valueOf(m.get("id_token")), c, nonce);
                 if (!client.isEmpty() && !who.get("sub").equals(get("sub"))) throw new IOException("That is another account than the last time. Choose \u201cAnother account\u201d");
-                if (!(" " + m.get("scope") + " ").contains(" " + PLAN + " ")) throw new IOException("You did not allow mdink to use your ChatGPT plan, so nothing has changed");
+                if (!(" " + m.get("scope") + " ").contains(" " + PLAN + " ")) throw new IOException("You did not allow Inkwell to use your ChatGPT plan, so nothing has changed");
+                boolean late;
                 synchronized (Account.this) {
-                    kept.put("client", c); kept.put("sub", String.valueOf(who.get("sub"))); kept.put("email", who.get("email") instanceof String ? (String) who.get("email") : ""); kept.put("id", String.valueOf(m.get("id_token")));
-                    take(m);
+                    late = mine != tries;
+                    if (!late) {
+                        era++;
+                        kept.put("client", c); kept.put("sub", String.valueOf(who.get("sub"))); kept.put("email", who.get("email") instanceof String ? (String) who.get("email") : ""); kept.put("id", String.valueOf(m.get("id_token")));
+                        take(m);
+                    }
                 }
+                if (late) { drop(String.valueOf(m.get("refresh_token")), c); throw new Quiet(); }
                 after.in(email());
             } catch (Quiet e) { /* another try has begun, or none is wanted */ }
-            catch (Failed e) { after.not("ChatGPT did not finish signing you in (" + (e.code.isEmpty() ? e.status : e.code) + "). Try again"); }
-            catch (IOException | RuntimeException e) { after.not(e instanceof SocketTimeoutException ? "Nobody signed in" : Core.why(e)); }
+            catch (Failed e) { if (last(mine)) after.not("ChatGPT did not finish signing you in (" + (e.code.isEmpty() ? e.status : e.code) + "). Try again"); }
+            catch (IOException | RuntimeException e) { if (last(mine)) after.not(e instanceof SocketTimeoutException ? "Nobody signed in" : Core.why(e)); }
         } };
         t.setDaemon(true);
         t.start();
         StringBuilder b = new StringBuilder(auth).append("/api/accounts/authorize?client_id=").append(code(client.isEmpty() ? NEW : client));
-        if (client.isEmpty()) b.append("&agent_name_hint=mdink");
+        if (client.isEmpty()) b.append("&agent_name_hint=Inkwell");
         else { if (!get("id").isEmpty()) b.append("&id_token_hint=").append(code(get("id"))); if (!email().isEmpty()) b.append("&login_hint=").append(code(email())); }
         return b.append("&ext_agent_host_id=").append(code(get("host"))).append("&response_type=code&redirect_uri=").append(code(back)).append("&scope=").append(code(SCOPE)).append("&resource=").append(code(api))
                 .append("&state=").append(state).append("&nonce=").append(nonce).append("&code_challenge_method=S256&code_challenge=").append(hash).toString();
@@ -127,15 +135,17 @@ final class Account {
     /** Is the user still in the browser, as far as is known? */
     synchronized boolean waiting() { return door != null && !door.isClosed(); }
 
+    private synchronized boolean last(int n) { return n == tries; }
+
     /** Nobody waits for the browser any more. */
     void cancel() {
         ServerSocket s;
-        synchronized (this) { s = door; door = null; }
+        synchronized (this) { s = door; door = null; tries++; }
         if (s != null) try { s.close(); } catch (IOException e) { /* it is closed */ }
     }
 
-    private static final String PAGE = "<!DOCTYPE html><meta charset=utf-8><meta name=viewport content='width=device-width'><title>mdink</title><style>body{font:18px/1.5 sans-serif;text-align:center;padding:20vh 24px;background:#fbf6ea;color:#2b2722}"
-            + "a{display:inline-block;margin-top:1em;padding:14px 30px;border-radius:99px;background:#b93d16;color:#fff;text-decoration:none}</style><p>%s</p><a href='mdink://back'>Back to mdink</a><script>history.replaceState(null,'','/');location='mdink://back'</script>";
+    private static final String PAGE = "<!DOCTYPE html><meta charset=utf-8><meta name=viewport content='width=device-width'><title>Inkwell</title><style>body{font:18px/1.5 sans-serif;text-align:center;padding:20vh 24px;background:#fbf6ea;color:#2b2722}"
+            + "a{display:inline-block;margin-top:1em;padding:14px 30px;border-radius:99px;background:#b93d16;color:#fff;text-decoration:none}</style><p>%s</p><a href='mdink://back'>Back to Inkwell</a><script>history.replaceState(null,'','/');location='mdink://back'</script>";
 
     /** What the browser brings. It may open spare connections and say nothing on them, so each is heard for itself. */
     private static Map<String, String> visit(final ServerSocket s, final String state) throws IOException {
@@ -178,7 +188,7 @@ final class Account {
         return m;
     }
 
-    /** Is this really from OpenAI, for mdink, and the answer to this very question? */
+    /** Is this really from OpenAI, for Inkwell, and the answer to this very question? */
     private Map<String, Object> check(String token, String client, String nonce) throws IOException {
         IOException no = new IOException("The answer from ChatGPT could not be trusted, so nothing has changed. Try again");
         String[] p = token.split("\\.");
@@ -222,27 +232,46 @@ final class Account {
     String key(String refused) throws IOException { synchronized (renewing) { return renewed(refused); } }
 
     private String renewed(String refused) throws IOException {
-        if (!ready()) throw new Gone("Sign in first");
-        if (!get("access").isEmpty() && !get("access").equals(refused) && Long.parseLong("0" + get("until")) - 120000 > System.currentTimeMillis()) return get("access");
-        try { take(post("/api/accounts/oauth/token", "grant_type", "refresh_token", "client_id", get("client"), "refresh_token", get("refresh"), "resource", api)); }
+        String r, c;
+        int mine;
+        synchronized (this) {
+            if (!ready()) throw new Gone("Sign in first");
+            if (!get("access").isEmpty() && !get("access").equals(refused) && Long.parseLong("0" + get("until")) - 120000 > System.currentTimeMillis()) return get("access");
+            r = get("refresh"); c = get("client"); mine = era;
+        }
+        Map<String, Object> m;
+        try { m = post("/api/accounts/oauth/token", "grant_type", "refresh_token", "client_id", c, "refresh_token", r, "resource", api); }
         catch (Failed e) {
             if (!e.code.matches("invalid_grant|invalid_refresh_token|token_expired|refresh_token_(expired|invalidated|reused)")) throw e;
-            out();
+            synchronized (this) { if (mine == era) out(); }
             throw new Gone("Your sign-in has run out. Sign in again");
         }
-        return get("access");
+        synchronized (this) { if (mine == era) { take(m); return get("access"); } }
+        drop(String.valueOf(m.get("refresh_token")), c);  // the user has signed out, or in again, meanwhile
+        if (ready()) return renewed("");
+        throw new Gone("You are signed out");
     }
 
-    private synchronized void out() throws IOException { for (String k : new String[]{"access", "refresh", "until", "id"}) kept.remove(k); save(); }
+    /** From here on the keys are gone, whatever is still on its way. */
+    private synchronized void out() throws IOException {
+        era++;
+        for (String k : new String[]{"access", "refresh", "until", "id"}) kept.remove(k);
+        try { save(); } catch (IOException e) { if (!file.delete()) throw e; }
+    }
+
+    /** Tells OpenAI that a key is not needed any more. */
+    private boolean drop(String refresh, String client) {
+        try { post("/api/accounts/oauth/revoke", "token", refresh, "token_type_hint", "refresh_token", "client_id", client); return true; } catch (IOException e) { return false; }  // the user can do it there
+    }
 
     /** Signs out, here and at OpenAI. False: OpenAI could not be told. */
     boolean leave() throws IOException {
-        String r = get("refresh"), c = get("client");
+        String r, c;
+        IOException bad = null;
         cancel();
-        boolean told = r.isEmpty();
-        synchronized (this) { kept.remove("refresh"); }  // from now on nobody uses it
-        if (!told) try { post("/api/accounts/oauth/revoke", "token", r, "token_type_hint", "refresh_token", "client_id", c); told = true; } catch (IOException e) { /* the user can do it there */ }
-        out();
+        synchronized (this) { r = get("refresh"); c = get("client"); try { out(); } catch (IOException e) { bad = e; } }
+        boolean told = r.isEmpty() || drop(r, c);
+        if (bad != null) throw bad;
         return told;
     }
 
@@ -259,7 +288,7 @@ final class Account {
     private static HttpURLConnection open(String url, String key, int wait) throws IOException {
         HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
         c.setConnectTimeout(wait); c.setReadTimeout(180000); c.setInstanceFollowRedirects(false); c.setUseCaches(false);
-        c.setRequestProperty("User-Agent", "mdink");
+        c.setRequestProperty("User-Agent", "Inkwell");
         if (!key.isEmpty()) c.setRequestProperty("Authorization", "Bearer " + key);
         return c;
     }

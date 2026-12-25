@@ -1,5 +1,6 @@
 #!/bin/bash
-# Builds out/mdink.apk without Gradle. Needs a JDK, aapt2, zipalign, D8 and apksigner, and the Android 13 library:
+# Builds out/inkwell.apk (the package and the signing key keep the app's first name, mdink, so that updates install over it)
+# without Gradle. Needs a JDK, aapt2, zipalign, D8 and apksigner, and the Android 13 library:
 #   ANDROID_JAR  android.jar of API 33 (in https://dl.google.com/android/repository/platform-33-ext3_r03.zip)
 #   D8, APKSIGNER  their .jar files        MDINK_KEY  a folder with key.p12 and pass, kept out of this project
 set -euo pipefail; cd "$(dirname "$0")"
@@ -21,5 +22,5 @@ aapt2 link -0 arsc -I "$ANDROID_JAR" --manifest AndroidManifest.xml -A assets -o
 (cd $O/dex && zip -q ../a.apk classes.dex)
 (cd $O/classes && zip -q ../a.apk $(find org -type f ! -name '*.class'))  # the table of HTML entities that commonmark reads
 "$ALIGN" -f 4 $O/a.apk $O/b.apk
-P=$(cat "$KEY/pass") java -jar "$APKSIGNER" sign --ks "$KEY/key.p12" --ks-pass env:P --min-sdk-version 33 --out out/mdink.apk $O/b.apk
-java -jar "$APKSIGNER" verify --min-sdk-version 33 out/mdink.apk && ls -l out/mdink.apk
+P=$(cat "$KEY/pass") java -jar "$APKSIGNER" sign --ks "$KEY/key.p12" --ks-pass env:P --min-sdk-version 33 --out out/inkwell.apk $O/b.apk
+java -jar "$APKSIGNER" verify --min-sdk-version 33 out/inkwell.apk && ls -l out/inkwell.apk

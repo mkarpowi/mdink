@@ -1,6 +1,6 @@
 <!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none';script-src 'self';style-src 'self' 'unsafe-inline';font-src 'self';img-src 'self' data:;form-action 'none';base-uri 'none'">
-<title>mdink</title><link rel="stylesheet" href="/page.css">
+<title>Inkwell</title><link rel="stylesheet" href="/page.css">
 <body>
 <svg hidden><defs>
 <symbol id="i-side" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></symbol><symbol id="i-find" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></symbol>
@@ -12,19 +12,19 @@
 <div id="main">
 <header id="bar"><button id="b-side" aria-label="Files and outline"><svg><use href="#i-side"/></svg></button><div id="t"></div><button id="sv" hidden>Save</button><button id="b-find" aria-label="Find"><svg><use href="#i-find"/></svg></button><button id="b-aa" aria-label="Settings"><svg><use href="#i-set"/></svg></button><button id="b-talk" aria-label="Talk with ChatGPT about this text"><svg><use href="#i-talk"/></svg></button><button id="pen" aria-label="Write"><svg><use href="#i-pen"/></svg></button></header>
 <div id="find" hidden><input id="fi" type="search" placeholder="Find" enterkeyhint="search" autocapitalize="off"><span id="fn"></span><button id="f-up" aria-label="The one before"><svg><use href="#i-up"/></svg></button><button id="f-down" aria-label="The next one"><svg><use href="#i-down"/></svg></button><button id="f-x" aria-label="Close"><svg><use href="#i-x"/></svg></button></div>
-<section id="home" hidden><svg viewBox="26 26 56 56"><path d="M43 38L37 70M58.5 38L52.5 70M32.5 48H63M31 60H61.5"/><path class="cur" d="M75.5 37V71"/></svg><h1>mdink</h1><div class="big"><button id="h-file">Open a file</button><button id="h-folder">Open a folder</button><button id="h-new">New note</button></div><div class="old" id="old"></div><button id="h-about">About mdink</button><pre id="notices" hidden></pre></section>
+<section id="home" hidden><svg viewBox="26 26 56 56"><path d="M43 38L37 70M58.5 38L52.5 70M32.5 48H63M31 60H61.5"/><path class="cur" d="M75.5 37V71"/></svg><h1>Inkwell</h1><div class="big"><button id="h-file">Open a file</button><button id="h-folder">Open a folder</button><button id="h-new">New note</button></div><div class="old" id="old"></div><button id="h-about">About Inkwell</button><pre id="notices" hidden></pre></section>
 <main id="p"></main><nav id="end"></nav><div class="grip" id="gl" hidden></div><div class="grip" id="gr" hidden></div>
 </div>
 <div id="kit"><button data-k="b">B</button><button data-k="i"><i>I</i></button><button data-k="h">#</button><button data-k="l">•</button><button data-k="t">☐</button><button data-k="c">&lt;&gt;</button><button data-k="m">$</button><button data-k="u" aria-label="Undo"><svg><use href="#i-undo"/></svg></button><button data-k="r" aria-label="Redo"><svg><use href="#i-redo"/></svg></button><button data-k="a" aria-label="Talk about this piece"><svg><use href="#i-talk"/></svg></button><button data-k="x">Done</button></div>
 <button id="pill">Talk</button>
 <section id="talk" hidden><div>
-<div id="k-join" hidden><p>Talk with ChatGPT about this text and watch it change here. It uses your own Plus or Pro plan; you sign in once.</p>
+<div id="k-join" hidden><p>Talk with ChatGPT about this text and watch it change here. It uses your own Plus or Pro plan; you sign in once. What you ask is sent together with this note.</p>
 <div class="row"><button id="k-on"><svg><use href="#i-gpt"/></svg>Continue with ChatGPT</button><button id="k-other" hidden>Another account</button><button id="k-not">Leave it out</button></div></div>
 <div id="k-r" role="log" aria-live="polite"></div>
 <div id="k-m" hidden><span></span><button id="k-x" aria-label="Not about these words">×</button></div>
 <div id="k-in"><textarea id="k-q" rows="1" placeholder="What should change? Or ask" enterkeyhint="send" aria-label="Say something"></textarea><button id="k-go" aria-label="Send"><svg><use href="#i-send"/></svg></button></div>
 <div id="k-do"><select id="k-a" aria-label="Model"></select><button id="k-v">Voice</button><button id="k-u"><svg viewBox="0 0 24 24"><path d="M12 3.500a2.500 2.500 0 0 1 2.500 2.500v5a2.500 2.500 0 0 1-5 0V6A2.500 2.500 0 0 1 12 3.500zM6 11a6 6 0 0 0 12 0M12 17v3.500"/><path class="x" d="M4 4l16 16"/></svg></button><button id="k-y" aria-label="Language"></button><button id="k-c"></button><span></span><button id="k-n">Close</button><button id="k-ok">Keep it</button></div>
-<div id="k-use"><svg><use href="#i-gpt"/></svg>Using ChatGPT plan<button id="k-t">Manage usage</button></div>
+<div id="k-use"><svg><use href="#i-gpt"/></svg><span>Using ChatGPT plan · this note is sent with your question</span><button id="k-t">Manage usage</button></div>
 </div></section>
 <div id="veil" hidden></div>
 <aside id="side"><div id="tabs"><button id="t-files">Files</button><button id="t-heads">Outline</button><button id="t-old">Recent</button></div><input id="q" type="search" placeholder="Find a note" autocapitalize="off"><div id="list"></div><div id="foot"><button id="s-file">Open file</button><button id="s-folder">Open folder</button><button id="s-new">New note</button></div></aside>

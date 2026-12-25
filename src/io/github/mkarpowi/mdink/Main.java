@@ -98,6 +98,8 @@ public final class Main extends Activity {
             account = new Account(new File(home, "chatgpt"), "https://auth.openai.com", "https://api.openai.com/v1");
             gpt = new Gpt(account, new File(home, "talks"));
             talk = new Talk(core, OUT, gpt);
+            if (core.get("talk.anew").matches("[0-9a-f]{32}")) gpt.fresh(core.get("talk.anew"));  // asked for in 0.2.2, and not done yet
+            core.set("talk.anew", "");
             away = Executors.newSingleThreadExecutor();
             if (!account.ready()) for (String k : new String[]{"code", "with", "agent", "models"}) core.set("talk." + k, "");  // some are of older versions
         }
@@ -147,7 +149,7 @@ public final class Main extends Activity {
 
     // ---- the user's ChatGPT account
 
-    /** OpenAI's page, in the user's own browser, as a sheet over mdink: so mdink stays awake and hears at once when the user is done. */
+    /** OpenAI's page, in the user's own browser, as a sheet over Inkwell: so Inkwell stays awake and hears at once when the user is done. */
     private void signIn(final boolean other) {
         away.execute(new Runnable() { @Override public void run() {
             try {
@@ -183,6 +185,7 @@ public final class Main extends Activity {
             gpt.stop();
             boolean told = false;
             try { told = account.leave(); } catch (IOException e) { trouble("sign-out: " + e); }
+            gpt.stop();  // also what was asked in the meantime
             gpt.forget();
             core.set("talk.models", "");
             OUT.event("account", Json.of("in", false, "told", told));
@@ -200,7 +203,7 @@ public final class Main extends Activity {
 
     private static final List<String> TROUBLE = Collections.synchronizedList(new ArrayList<String>());
 
-    private static void trouble(String what) { Log.w("mdink", what); if (TROUBLE.size() < 20) TROUBLE.add(what); }
+    private static void trouble(String what) { Log.w("Inkwell", what); if (TROUBLE.size() < 20) TROUBLE.add(what); }
 
     private final Runnable late = new Runnable() { @Override public void run() {
         if (!ready && !isFinishing()) new AlertDialog.Builder(Main.this).setTitle("The page did not start").setMessage(health()).setPositiveButton("Try again", new DialogInterface.OnClickListener() { @Override public void onClick(DialogInterface d, int w) { recreate(); } }).show();
@@ -208,7 +211,7 @@ public final class Main extends Activity {
 
     private String health() {
         PackageInfo v = WebView.getCurrentWebViewPackage();
-        StringBuilder b = new StringBuilder("mdink 0.2.2 on Android " + Build.VERSION.RELEASE + ", " + Build.MODEL + ", WebView " + (v == null ? "none" : v.versionName) + "\n");
+        StringBuilder b = new StringBuilder("Inkwell 0.2.3 on Android " + Build.VERSION.RELEASE + ", " + Build.MODEL + ", WebView " + (v == null ? "none" : v.versionName) + "\n");
         synchronized (TROUBLE) { for (String t : TROUBLE) b.append("- ").append(t).append('\n'); }
         for (ApplicationExitInfo x : getSystemService(ActivityManager.class).getHistoricalProcessExitReasons(getPackageName(), 0, 5))
             if (x.getReason() == ApplicationExitInfo.REASON_ANR || x.getReason() == ApplicationExitInfo.REASON_CRASH || x.getReason() == ApplicationExitInfo.REASON_CRASH_NATIVE) b.append("- ").append(new java.util.Date(x.getTimestamp())).append(": ").append(x.getDescription()).append('\n');
@@ -392,7 +395,7 @@ public final class Main extends Activity {
             return b.toString();
         }
 
-        @JavascriptInterface public void copy(final String text) { hand.post(new Runnable() { @Override public void run() { getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("mdink", text)); } }); }
+        @JavascriptInterface public void copy(final String text) { hand.post(new Runnable() { @Override public void run() { getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("Inkwell", text)); } }); }
 
         @JavascriptInterface public String notices() {
             try (InputStream i = getAssets().open("notices.txt")) { return health() + "\n" + new String(all(i, 0), StandardCharsets.UTF_8); } catch (IOException e) { return health(); }
@@ -481,7 +484,7 @@ public final class Main extends Activity {
                 if (!name.startsWith("doc/")) try (InputStream i = getAssets().open(name)) { return answer(200, type, all(i, 0)); }
                 String id = type.startsWith("image/") ? core.picture(name.substring(4)) : null;
                 if (id != null) try (InputStream i = getContentResolver().openInputStream(Uri.parse(id))) { if (i != null) return answer(200, type, all(i, 0)); }
-            } catch (IOException | RuntimeException e) { Log.w("mdink", "not served: " + p, e); }
+            } catch (IOException | RuntimeException e) { Log.w("Inkwell", "not served: " + p, e); }
             return answer(404, "text/plain", new byte[0]);
         }
 

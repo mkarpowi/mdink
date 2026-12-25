@@ -1,6 +1,8 @@
 <img src="logo/icon.svg" width="88" alt="">
 
-# mdink
+# Inkwell
+
+*Until version 0.2.2 this app was called mdink. It is the same app: an update installs over it and keeps everything.*
 
 Reads and writes Markdown on Android phones, foldables and tablets. It opens as a reader; the pencil switches on writing, where the piece you tap shows its Markdown and the rest stays typeset.
 
@@ -9,7 +11,7 @@ Reads and writes Markdown on Android phones, foldables and tablets. It opens as 
 - Three text sizes for hand and three for desk, size and width by hand, paper, white and night; kept separately for each kind of screen.
 - Changes are written when you save. Until then they are kept inside the app. If another program changes the file, the page follows, or asks.
 - Files that are not UTF-8 can be read but not changed.
-- Talk about a passage, or the whole file, with ChatGPT, and see the text change as you speak or type. Optional: mdink is whole without it.
+- Talk about a passage, or the whole file, with ChatGPT, and see the text change as you speak or type. Optional: Inkwell is whole without it.
 
 ## Talk
 
@@ -19,15 +21,15 @@ It uses your own ChatGPT plan, Plus or Pro, within its limits. The first time, t
 
 Each document has a conversation of its own, which goes on when you come back to it, also another day: "as I said about the introduction" works. **Settings** (the sliders at the top) has your account and **Sign out**, the model, from the list that ChatGPT gives for your account, quick or careful answers, the language you speak, the voice that reads to you, and **Start a new conversation**.
 
-By voice: tap **Voice** and speak. "Keep it", "go back", "read it", "mute" and "stop" are for mdink itself; the microphone button turns it off at once. The voices are those of your device, and each is heard when you choose it; **More voices** opens Android's own page, where others can be downloaded. One marked "uses the internet" sends the words it reads to its maker.
+By voice: tap **Voice** and speak. "Keep it", "go back", "read it", "mute" and "stop" are for Inkwell itself; the microphone button turns it off at once. The voices are those of your device, and each is heard when you choose it; **More voices** opens Android's own page, where others can be downloaded. One marked "uses the internet" sends the words it reads to its maker.
 
-What goes where: when you ask something, and only then, the marked passage and, for context, the note it is in go to OpenAI, under your own account and its settings; mdink asks OpenAI not to store the answers. mdink makes no other connection, and the page that shows your documents is kept off the network. mdink never sees your password; the keys it gets instead are kept in its private folder, and signing out takes them back. Your words and ChatGPT's answers are kept there too, for each document, shortened and without the document, and are deleted when you sign out. Speech is turned into text by the device's own speech service, which may be an online one.
+What goes where: when you ask something, and only then, the marked passage and, for context, the note it is in go to OpenAI, under your own account and its settings; Inkwell asks OpenAI not to store the answers. Inkwell makes no other connection, and the page that shows your documents is kept off the network. Inkwell never sees your password; the keys it gets instead are kept in its private folder, and signing out takes them back. Your words and ChatGPT's answers are kept there too, for each document, shortened and without the document, and are deleted when you sign out. Speech is turned into text by the device's own speech service, which may be an online one.
 
 Keys: Ctrl+S save, Ctrl+E write, Ctrl+F find, Ctrl+O open, Ctrl+N new, Ctrl+/ whole Markdown, Ctrl+B and Ctrl+I, Ctrl+Z and Ctrl+Y, Ctrl+K talk, Ctrl+Enter keep, Ctrl+M microphone, Ctrl+P print, Ctrl+\ side panel, Ctrl+plus and minus size, Alt+left and right width, Alt+up and down the note before and after.
 
 ## Build and test
 
-    ANDROID_JAR=/path/to/android-33/android.jar ./build.sh     # makes out/mdink.apk
+    ANDROID_JAR=/path/to/android-33/android.jar ./build.sh     # makes out/inkwell.apk
     tests/run.sh OUT [list-of-markdown-files]                   # the core, on a JDK
     tests/page.sh OUT t_read.js                                 # the page, in mutool; also t_write.js, t_talk.js, t_fix.js, t_random.js, t_real.js
 

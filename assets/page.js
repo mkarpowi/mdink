@@ -9,7 +9,7 @@ function each(l,f){for(var i=0;i<l.length;i++)f(l[i],i)}
 function on2(i,f){$(i).addEventListener('click',f)}
 function has(c){return B.classList.contains(c)}
 function flag(c,on){B.classList[on?'add':'remove'](c)}
-W.onerror=function(m,u,l,c){m=m+' at '+String(u||'').replace(/.*\//,'')+':'+l+':'+c;App.oops(m);say('Something went wrong in mdink: '+m,null,true)}; // never in silence
+W.onerror=function(m,u,l,c){m=m+' at '+String(u||'').replace(/.*\//,'')+':'+l+':'+c;App.oops(m);say('Something went wrong in Inkwell: '+m,null,true)}; // never in silence
 
 // ---- a line at the bottom, now and then with something to choose
 var sayT=0;
@@ -265,7 +265,7 @@ function mouth(){ // who reads aloud: the device's own voices, for the language 
 function sample(){hush1();deaf();speaking=++turns;App.speak(({en:'This is how I will read to you.',pl:'Tak będę ci czytać.',de:'So werde ich dir vorlesen.',fr:'Voici comment je te ferai la lecture.',es:'Así te voy a leer.',it:'Ecco come leggerò per te.'})[tongue().split('-')[0]]||'1, 2, 3.',tongue(),speaking);signs()}
 function choice(v,t){var o=make('option','',t);o.setAttribute('value',v);return o}
 function locks(){var no=!!(talk&&talk.open);$('m-a').disabled=$('k-a').disabled=$('m-q').disabled=no;$('m-n').disabled=no||!doc||doc.foreign}
-function alone(){flag('alone',App.get('talk.off')==='1');$('m-o').value=App.get('talk.off')} // mdink is whole without Talk
+function alone(){flag('alone',App.get('talk.off')==='1');$('m-o').value=App.get('talk.off')} // Inkwell is whole without Talk
 function begin(c){ // without a passage: the whole file
  var r;if(!doc||doc.foreign||talk||has('alone'))return;if(ed){leave();if(ed)return}
  r=call('talk',c?c.a:-1,c?c.z:-1);if(r.no){say(r.no);return}
@@ -317,7 +317,7 @@ function signs(){
 function account(x){ // what became of signing in or out
  var g=talk;if(x.coming||x.yet){if(g&&!App.account())tell(x.coming?'Signing you in…':'You are not signed in yet.');return}lists();
  if(x.why){if(g){join(!App.account());tell(x.why+'.',true)}else say(x.why+'.',null,true);return}
- if(!x['in']){if(g)join(true);say(x.told?'Signed out. What you talked about is forgotten here.':'Signed out here, but ChatGPT could not be told. You can disconnect mdink in its settings.',x.told?null:[['Open them',usage]],true);return}
+ if(!x['in']){if(g)join(true);say(x.told?'Signed out. What you talked about is forgotten here.':'Signed out here, but ChatGPT could not be told. You can disconnect Inkwell in its settings.',x.told?null:[['Open them',usage]],true);return}
  if(g){tell('');join(false);$('k-q').focus()}
  if(App.get('talk.hello')!=='1'){App.set('talk.hello','1');say('You’re using your ChatGPT plan. What you ask here counts toward it; you can manage that in ChatGPT’s settings.',[['Got it',function(){}],['Manage usage',usage]],true)}
  else say('Signed in'+(x.email?' as '+x.email:'')+'.')}
@@ -354,7 +354,7 @@ function heard(d){
  if(s){silent=0;obey(s,typed)}else if(!talk.open&&++silent>2)chat=false; // nobody there; while an answer is on its way, being quiet is only waiting
  listen();signs()}
 function speak(s){hush1();if(!chat)return;if(!s){listen();signs();return}deaf();speaking=++turns;App.speak(s,tongue(),speaking);signs()}
-function obey(s,was){ // a few words are for mdink itself, when they are all that was said
+function obey(s,was){ // a few words are for Inkwell itself, when they are all that was said
  var w=s.toLowerCase().replace(/[.,!?]/g,'').trim();$('k-q').value=was;
  if(/^(ok |okay |yes |tak )?(keep( it| this| that)?|zachowaj( to)?|zostaw( to)?)$/.test(w)){if(talk.open||!talk.changed)speak(talk.open?'Not finished yet.':'Nothing has changed yet.');else end(true)}
  else if(/^((go )?back( to mine)?|discard( it)?|cofnij( to)?|wróć)$/.test(w))end(false);
@@ -433,7 +433,7 @@ W.on=function(what,x){
   if((has('panel')||has('dock'))&&tab==='files')side()}
  else if(what==='saved'){if(ed)sync();if(doc&&!ed)draw(call('page',false));else if(doc){doc.dirty=call('around').dirty;bar()}say('Saved')}
  else if(what==='conflict'){if(doc)ask('This file was changed by something else.',[['Keep mine',function(){leave();App.save(true)}],['Take the other',function(){ed=null;flag('open',false);App.reload()}],['Save mine as a copy',function(){leave();App.create(doc.name)}]])}
- else if(what==='copy'){if(doc)ask('This file cannot be written to. Your changes are kept inside mdink.',[['Save a copy',function(){leave();App.create(x)}]])}
+ else if(what==='copy'){if(doc)ask('This file cannot be written to. Your changes are kept inside Inkwell.',[['Save a copy',function(){leave();App.create(x)}]])}
  else if(what==='problem'){say(x,null,true);if(!doc)home()}
  else if(what==='folder'){tab='files';panel(true)}
  else if(what==='leaving'){sync();mark()}};

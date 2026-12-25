@@ -58,7 +58,9 @@ final class Gpt implements Talk.Mind {
     }
 
     /** Another account may have other models, and has nothing to do with what was said to this one. */
-    void forget() { synchronized (models) { models.clear(); } synchronized (this) { open.clear(); doc = ""; } File[] l = dir.listFiles(); if (l != null) for (File f : l) f.delete(); }
+    void forget() { synchronized (models) { models.clear(); } synchronized (this) { open.clear(); doc = ""; File[] l = dir.listFiles(); if (l != null) for (File f : l) f.delete(); } }
+
+    @Override public synchronized void fresh(String doc) { if (doc.equals(this.doc)) open.clear(); new File(dir, doc).delete(); }
 
     @Override public void stop() { HttpURLConnection c; synchronized (this) { turn++; c = line; line = null; } if (c != null) c.disconnect(); }
 
@@ -71,7 +73,7 @@ final class Gpt implements Talk.Mind {
             catch (Account.Gone e) { why = e.getMessage(); kind = "out"; }
             catch (Account.Failed e) { why = plain(e); kind = e.code.equals("subscription_sharing_usage_limit_exceeded") ? "limit" : ""; }
             catch (IOException e) { synchronized (Gpt.this) { if (n != turn) return; } why = e.getMessage() != null && e.getMessage().startsWith("ChatGPT") ? e.getMessage() : "The connection to ChatGPT was lost. Try again"; }
-            catch (RuntimeException e) { why = "ChatGPT said something that mdink does not understand. Try again"; }
+            catch (RuntimeException e) { why = "ChatGPT said something that Inkwell does not understand. Try again"; }
             ear.done(q.id, why, kind);
         } };
         t.setDaemon(true);
@@ -80,7 +82,7 @@ final class Gpt implements Talk.Mind {
 
     private static String plain(Account.Failed e) {
         switch (e.code) {
-            case "subscription_sharing_usage_limit_exceeded": return "You have reached a limit of your ChatGPT plan, or the one set for mdink";
+            case "subscription_sharing_usage_limit_exceeded": return "You have reached a limit of your ChatGPT plan, or the one set for Inkwell";
             case "subscription_sharing_user_not_eligible": return "Your ChatGPT plan cannot be used in other apps. It takes Plus or Pro";
             case "subscription_sharing_usage_unavailable": case "subscription_sharing_user_unavailable": return "ChatGPT cannot look up your plan at the moment. Try again in a while";
             default: return e.status == 503 || e.status == 502 || e.status == 500 ? "ChatGPT is not available at the moment. Try again in a while" : "ChatGPT: " + e.getMessage();
@@ -97,7 +99,6 @@ final class Gpt implements Talk.Mind {
             if (n != turn) return false;
             for (String[] x : l) if (x[0].equals(q.model)) m = x;
             if (m == null) m = l.get(0);
-            if (q.fresh) { open.clear(); new File(dir, q.doc).delete(); }
             int size = q.text.length();
             for (String[] x : open) size += x[1].length();
             boolean lacks = !all && (!doc.equals(q.doc) || !with.equals(m[0]) || open.isEmpty() || size > MOST);
@@ -118,8 +119,8 @@ final class Gpt implements Talk.Mind {
         synchronized (this) {
             if (reply == null || n != turn) return false;
             open.add(new String[]{"user", text}); open.add(new String[]{"assistant", reply});
+            if (!q.words.isEmpty()) keep(q.doc, q.words, reply);  // here, so that signing out cannot come in between
         }
-        if (!q.words.isEmpty()) keep(q.doc, q.words, reply);
         return true;
     }
 

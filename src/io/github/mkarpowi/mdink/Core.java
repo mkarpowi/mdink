@@ -8,7 +8,7 @@ import java.security.MessageDigest;
 import java.util.*;
 import java.util.concurrent.Executor;
 
-/** Everything mdink does, apart from Android itself: the open document, saving, the folder, what is remembered. */
+/** Everything Inkwell does, apart from Android itself: the open document, saving, the folder, what is remembered. */
 final class Core {
     /** Files as Android gives them out: by an address, not by a path. */
     interface Disk {
@@ -423,7 +423,7 @@ final class Core {
                     synchronized (Core.this) { if (at != null && at.id.equals(i.id)) base = left; }
                     if (u.exists()) put(new File(u.getPath() + ".base"), hash(left).getBytes(StandardCharsets.UTF_8));
                 } catch (IOException | RuntimeException x) { /* it cannot even be read */ }
-                if (gone(e)) out.event("copy", Json.quote(i.name)); else out.event("problem", Json.quote("Not saved: " + why(e) + ". Your changes are kept inside mdink"));
+                if (gone(e)) out.event("copy", Json.quote(i.name)); else out.event("problem", Json.quote("Not saved: " + why(e) + ". Your changes are kept inside Inkwell"));
             }
         } });
     }
@@ -500,7 +500,7 @@ final class Core {
     }
 
     private final java.util.concurrent.atomic.AtomicBoolean checking = new java.util.concurrent.atomic.AtomicBoolean();
-    private volatile long rest = Long.MIN_VALUE;
+    volatile long rest = Long.MIN_VALUE;
     private int edits;
 
     private void look() {

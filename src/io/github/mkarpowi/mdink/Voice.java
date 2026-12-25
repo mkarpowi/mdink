@@ -45,7 +45,7 @@ final class Voice {
                 .putExtra(RecognizerIntent.EXTRA_LANGUAGE, lang).putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true));
     }
 
-    void asked(boolean yes) { if (hearing != 0) { if (yes) listen(tongue, hearing); else heard(null, "mdink may not use the microphone. You can allow it in Android's settings"); } }
+    void asked(boolean yes) { if (hearing != 0) { if (yes) listen(tongue, hearing); else heard(null, "Inkwell may not use the microphone. You can allow it in Android's settings"); } }
 
     void deaf() { hearing = 0; if (ears != null) ears.cancel(); }
 
@@ -65,7 +65,7 @@ final class Voice {
             if (ears != null) { ears.destroy(); ears = null; }
             heard(null, e == SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED || e == SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE ? "This device does not understand speech in this language yet"
                     : e == SpeechRecognizer.ERROR_NETWORK || e == SpeechRecognizer.ERROR_NETWORK_TIMEOUT || e == SpeechRecognizer.ERROR_SERVER ? "The device's speech service cannot be reached"
-                    : e == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS ? "mdink may not use the microphone. You can allow it in Android's settings" : "The microphone is not available (" + e + ")");
+                    : e == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS ? "Inkwell may not use the microphone. You can allow it in Android's settings" : "The microphone is not available (" + e + ")");
         }
         @Override public void onReadyForSpeech(Bundle b) { }
         @Override public void onBeginningOfSpeech() { }
@@ -145,7 +145,7 @@ final class Voice {
         catch (ActivityNotFoundException | SecurityException e) { away = null; out.event("problem", Json.quote("Open Android's settings and search for text-to-speech")); }
     }
 
-    /** mdink is in front again. If the voices were being looked after, the engine may be another one now. */
+    /** Inkwell is in front again. If the voices were being looked after, the engine may be another one now. */
     void back() {
         if (away == null) return;
         String l = away;

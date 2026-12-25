@@ -97,7 +97,7 @@ final class Diff {
         return -1;
     }
 
-    /** Old and new in one text: what goes in del, what comes in ins. */
+    /** Old and new in one text: what goes in del, what comes in ins. Lines and spaces alone have a class, for a sign that can be seen. */
     static String html(String old, String text) {
         String[] a = words(old), b = words(text);
         List<int[]> all = places(a, b, 1500), l = new ArrayList<>();
@@ -109,11 +109,24 @@ final class Diff {
         int i = 0;
         for (int[] h : l) {
             s.append(Markdown.escape(join(a, i, h[0])));
-            if (h[1] > h[0]) s.append("<del>").append(Markdown.escape(join(a, h[0], h[1]))).append("</del>");
-            if (h[3] > h[2]) s.append("<ins>").append(Markdown.escape(join(b, h[2], h[3]))).append("</ins>");
+            String was = join(a, h[0], h[1]), is = join(b, h[2], h[3]), rest = "";
+            if (was.trim().isEmpty() && is.trim().isEmpty()) {
+                int c = 0;
+                while (c < was.length() && c < is.length() && was.charAt(c) == is.charAt(c)) c++;
+                s.append(was, 0, c); was = was.substring(c); is = is.substring(c);
+                for (c = 0; c < was.length() && c < is.length() && was.charAt(was.length() - 1 - c) == is.charAt(is.length() - 1 - c); ) c++;
+                rest = was.substring(was.length() - c); was = was.substring(0, was.length() - c); is = is.substring(0, is.length() - c);
+            }
+            tag(s, "del", was);
+            tag(s, "ins", is);
+            s.append(rest);
             i = h[1];
         }
         return s.append(Markdown.escape(join(a, i, a.length))).toString();
+    }
+
+    private static void tag(StringBuilder s, String t, String x) {
+        if (!x.isEmpty()) s.append('<').append(t).append(!x.trim().isEmpty() ? ">" : x.indexOf('\n') >= 0 ? " class=\"n\">" : " class=\"s\">").append(Markdown.escape(x)).append("</").append(t).append('>');
     }
 
     private static boolean small(String[] a, int from, int to) {
