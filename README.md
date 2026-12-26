@@ -35,7 +35,7 @@ Keys: Ctrl+S save, Ctrl+E write, Ctrl+F find, Ctrl+Shift+F find in all notes, Ct
 
     ANDROID_JAR=/path/to/android-33/android.jar ./build.sh     # makes out/inkwell.apk
     tests/run.sh OUT [list-of-markdown-files]                   # the core, on a JDK
-    tests/page.sh OUT t_read.js                                 # the page, in mutool; also t_files.js, t_panel.js, t_diagram.js, t_write.js, t_talk.js, t_fix.js, t_random.js, t_real.js
+    tests/page.sh OUT t_read.js                                 # the page, in mutool; also t_files.js, t_panel.js, t_diagram.js, t_write.js, t_talk.js, t_fix.js, t_again.js, t_again2.js, t_random.js, t_real.js
 
 `src/` holds the core in plain Java (`Markdown`, `Doc`, `Core`, `Diff`, `Talk`, `Gpt`, `Account`) and the Android layer (`Main`, `Voice`, `Voices`); `assets/` holds the page. The first build makes a signing key in `~/.config/mdink`. Keep a copy of it: Android only installs an update signed with the same key.
 

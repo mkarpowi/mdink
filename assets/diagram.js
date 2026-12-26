@@ -1,6 +1,7 @@
 /* Diagrams that are written as text, in Mermaid's way, drawn in the type and the colours of the page.
    Diagram(text, how) gives {svg, w, h, kind}, or throws an Error with .line, or with .other for a kind that is not drawn here.
-   how.wide: for what width it is laid out; how.size(text, bold, italic, px): how wide words are; how.math(html): {html, w, h} of a label with formulas. */
+   how.wide: for what width it is laid out; how.size(text, bold, italic, px): how wide words are; how.math(html): {html, w, h} of a label with formulas;
+   how.hex(colour): the same as #rrggbb, or null if there is no such colour. */
 (function(W){
 var how,FS=16,LH=1.24;
 function each(l,f){for(var i=0;i<l.length;i++)f(l[i],i)}
@@ -12,13 +13,14 @@ function sum(l,f){var s=0;each(l,function(x){s+=f(x)});return s}
 function most(l,f,z){each(l,function(x){z=Math.max(z,f(x))});return z}
 
 // ---- words: broken into lines of about the same length
+var SUMS=/(\$\$[^$\n]+\$\$|\$(?!\s)[^$\n]*[^\s$]\$(?!\d))/; // a formula, as in the text around it: \u201cfrom $5 to $10\u201d is none
 var NAMED={quot:'"',amp:'&',lt:'<',gt:'>',nbsp:'\u00a0',apos:"'",hash:'#',colon:':',semi:';',infin:'\u221e',larr:'\u2190',rarr:'\u2192'};
 function plain(s){
  return s.replace(/[#&](#?\w+);/g,function(a,n){n=n.replace('#','');return NAMED[n]||(/^\d+$/.test(n)?String.fromCharCode(+n):a)}).replace(/<br\s*\/?>|\\n/gi,'\n').replace(/<\/?(?:u|sub|sup|small|span|code|p|div|font|center)(?:\s+[\w-]+=[^>]*)?>/gi,'')}
 function size(t,b,i,px){return how.size(t,b,i,px)}
 function label(s,max,px,bold){
  px=px||FS;max=max||180;s=plain(String(s==null?'':s).trim());var md=/^`[\s\S]*`$/.test(s),lines=[],w=0,m;if(md)s=s.slice(1,-1);
- if(/\$[^$\n]+\$/.test(s)&&how.math){m=how.math(s,max,px,bold);if(m)return{html:m.html,w:m.w,h:m.h,px:px,bold:bold,lines:[]}}
+ if(SUMS.test(s)&&how.math){m=how.math(s,max,px,bold);if(m)return{html:m.html,w:m.w,h:m.h,px:px,bold:bold,lines:[]}}
  each(s.split('\n'),function(p){
   var words=[],b=!!bold,i=false,gap=false,re=md?/(\*\*|__|\*|_(?=\S)|<\/?(?:b|strong|i|em)>|\s+)/i:/(<\/?(?:b|strong|i|em)>|\s+)/i,sp=size('\u00a0',false,false,px);
   each(p.split(re),function(t){if(!t)return;if(/^\s+$/.test(t)){gap=true;return}if(md&&(t==='**'||t==='__')){b=!b;return}if(md&&(t==='*'||t==='_')){i=!i;return}
@@ -68,7 +70,8 @@ function shape(kind,l){ // its size, its outline as a path and as points, how mu
  return{w:w,h:h,pts:p,d:d,x:x,k:k,c:c,ty:ty}}
 function css(s){ // colours that were given by hand
  var o={};each(String(s||'').split(/[,;]/),function(x){var m=/^\s*(fill|stroke|stroke-width|stroke-dasharray|color|opacity|font-weight)\s*:\s*([#\w\s.%()-]+?)\s*(?:!important)?\s*$/i.exec(x);if(m&&!/url|expression/i.test(m[2]))o[m[1].toLowerCase()]=m[2]});return o}
-function dark(c){var m=/^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(c||''),x;if(!m)return null;x=m[1];if(x.length===3)x=x.replace(/./g,'$&$&');return parseInt(x.slice(0,2),16)*.3+parseInt(x.slice(2,4),16)*.59+parseInt(x.slice(4),16)*.11<140}
+function hex(c){return c&&how.hex?how.hex(c):null}
+function dark(c){var re=/^#([0-9a-f]{3}|[0-9a-f]{6})$/i,m=re.exec(c||'')||re.exec(hex(c)||''),x;if(!m)return null;x=m[1];if(x.length===3)x=x.replace(/./g,'$&$&');return parseInt(x.slice(0,2),16)*.3+parseInt(x.slice(2,4),16)*.59+parseInt(x.slice(4),16)*.11<140}
 function given(o){var s='';each(['fill','stroke','stroke-width','stroke-dasharray','opacity'],function(k){if(o[k])s+=k+':'+o[k]+';'});return s?' style="'+esc(s)+'"':''}
 function node(kind,l,o){ // what is laid out: its size, its outline, and how to draw it at a place
  var s=shape(kind,l),ink;o=o||{};ink=o.color?esc(o.color):o.fill&&dark(o.fill)!==null?dark(o.fill)?'#fff':'#1f1b16':'';
@@ -125,7 +128,7 @@ function flow(N,E,X,lr,room,up,rough){ // rough: only to see how large it would 
  var score=[];function rate(){var s=[],n=[];each(L,function(l){each(l,function(v,i){each(chain(V[v].box),function(b){s[b]=(s[b]||0)+(i+.5)/l.length;n[b]=(n[b]||0)+1})})});score=s.map(function(x,b){return x/n[b]})}
  function group(l,c,key){ // a frame stays together, and frames keep their order from rank to rank
   var units=[],of={};each(l,function(v){var b=V[v].box;if(b===c)b=-1;else while(X[b].up!==c)b=X[b].up;if(b<0)units.push({v:v,b:-1,k:key[v],n:1});else if(of[b]){of[b].k+=key[v];of[b].n++;of[b].l.push(v)}else units.push(of[b]={b:b,k:key[v],n:1,l:[v]})});
-  units=by(units,function(u){return u.k/u.n});var f=by(units.filter(function(u){return u.b>=0}),function(u){return score[u.b]}),o=[];
+  units=by(units,function(u){return u.k/u.n});var f=by(by(units.filter(function(u){return u.b>=0}),function(u){return u.b}),function(u){return score[u.b]}),o=[];
   each(units,function(u){if(u.b<0)o.push(u.v);else{u=f.shift();o=o.concat(group(u.l,u.b,key))}});return o}
  function arrange(r,key){L[r]=X.length?group(L[r],-1,key):by(L[r],function(v){return key[v]});number(r)}
  function crossings(){var n=0;each(L,function(l,r){if(r===maxR)return;var ends=[],m=L[r+1].length,t=[];each(l,function(v){each(by(Dn[v].map(function(q){return pos[q]}),function(x){return x}),function(x){ends.push(x)})});each(ends,function(x,i){for(var j=x+2;j<=m;j+=j&-j)n+=t[j]||0;for(j=x+1;j>0;j-=j&-j)t[j]=(t[j]||0)+1;});
@@ -189,7 +192,7 @@ function flow(N,E,X,lr,room,up,rough){ // rough: only to see how large it would 
  var B=[1e9,1e9,-1e9,-1e9];function add(a,b){B=[Math.min(B[0],a),Math.min(B[1],b),Math.max(B[2],a),Math.max(B[3],b)]}
  each(V,function(v){add(v.x-v.c/2,v.y-v.m/2);add(v.x+v.c/2,v.y+v.m/2)});each(F,function(f){add(f[0],f[1]);add(f[2],f[3])});each(out,function(o){each(o.g,function(g){add(g[2],g[3]);add(g[4],g[5]);add(g[0],g[1])})});
  function M(a,b){a-=B[0];b=up?B[3]-b:b-B[1];return lr?[b,a]:[a,b]}
- return{w:lr?B[3]-B[1]:B[2]-B[0],h:lr?B[2]-B[0]:B[3]-B[1],
+ return{nv:V.length,w:lr?B[3]-B[1]:B[2]-B[0],h:lr?B[2]-B[0]:B[3]-B[1],
   nodes:N.map(function(n,i){return M(V[i].x,V[i].y)}),
   boxes:F.map(function(f){var a=M(f[0],f[1]),b=M(f[2],f[3]);return[Math.min(a[0],b[0]),Math.min(a[1],b[1]),Math.max(a[0],b[0]),Math.max(a[1],b[1])]}),
   edges:out.map(function(o){return{e:o.e,self:o.self,at:o.at?M(o.at[0],o.at[1]):null,g:o.g.map(function(g){return M(g[0],g[1]).concat(M(g[2],g[3]),M(g[4],g[5]),M(g[6],g[7]))})}})}}
@@ -249,7 +252,7 @@ function pack(g,room){ // what does not hang together is laid out apart, side by
   var nodes=c.n.map(function(i){var n=N[i],o={};for(var k in n)o[k]=n[k];o.box=n.box<0||n.box==null?-1:c.xm[n.box];return o}),
    run=function(room,rough){return flow(nodes,c.e.map(function(e){var o={};for(var k in e)o[k]=e[k];o.a=c.m[e.a];o.b=c.m[e.b];o.ba=e.ba>=0?c.xm[e.ba]:-1;o.bb=e.bb>=0?c.xm[e.bb]:-1;return o}),c.x.map(function(i){return{t:X[i].t,name:X[i].name,o:X[i].o,up:X[i].up<0?-1:c.xm[X[i].up]}}),lr,lr?1e9:room,up,rough)},d=run(room,nodes.length>12),t,q=room,best1=1e18,at1=room,
    cost=function(d){var k=Math.max(1,d.w/room);return d.w*d.h*(k>1.25?Math.pow(k/1.25,3):1)}; // small enough to be seen, large enough to be read
-  if(!lr&&nodes.length>4&&d.w>room*1.25){for(t=0;t<4;t++){if(cost(d)<best1){best1=cost(d);at1=q}else if(t>1)break;q*=.84;d=run(q,true)}d=run(at1)}else if(nodes.length>12)d=run(room);
+  var big=(d.nv||0)>900;if(big);else if(!lr&&nodes.length>4&&d.w>room*1.25){for(t=0;t<4;t++){if(cost(d)<best1){best1=cost(d);at1=q}else if(t>1)break;q*=.84;d=run(q,true)}d=run(at1)}else if(nodes.length>12)d=run(room);
   if(x&&x+d.w>Math.max(room,w)){x=0;y+=row+34;row=0}
   function T(s){return s?'<g transform="translate('+r1(x)+' '+r1(y)+')">'+s+'</g>':''}
   var a='',b='',n='',q='';each(by(d.boxes.map(function(f,i){return[f,i]}),function(f){return-(f[0][2]-f[0][0])*(f[0][3]-f[0][1])}),function(f){a+=framed(f[0],X[c.x[f[1]]],aside(f[0],X[c.x[f[1]]],d.edges))});
@@ -328,7 +331,7 @@ function states(st,dir){
   else if(m=/^direction\s+(\w\w)$/.exec(s)){if(cur>=0)g.boxes[cur].dir=turn(m[1]);else g.dir=turn(m[1],g.dir)}
   else if(m=/^classDef\s+([\w,\s-]+?)\s+([\s\S]+)$/.exec(s))each(m[1].split(','),function(c){cls[c.trim()]=css(m[2])});
   else if(m=/^class\s+([\s\S]+?)\s+([\w-]+)$/.exec(s))each(m[1].split(','),function(c){i=get(c.trim());if(i>=0)g.nodes[i].cls.push(m[2])});
-  else if(m=/^(\S+?)\s*-->\s*(\S+?)\s*(?::\s*([\s\S]*))?$/.exec(s)){i=get(m[1],false);g.edges.push({a:i,b:get(m[2],true),kind:'',h1:'>',len:1,ln:ln,lab:m[3]?label(m[3],150,14):null})}
+  else if(m=/^(\S+?)\s*-->\s*(\S+?(?::::[\w-]+)?)\s*(?::(?!:)\s*([\s\S]*))?$/.exec(s)){i=get(m[1],false);g.edges.push({a:i,b:get(m[2],true),kind:'',h1:'>',len:1,ln:ln,lab:m[3]?label(m[3],150,14):null})}
   else if(m=/^([^\s:]+)\s*:\s*([\s\S]+)$/.exec(s)){i=get(m[1]);if(i>=0)g.nodes[i].more.push(m[2])}
   else if(/^\S+$/.test(s))get(s);
   else oops('I cannot read this: \u201c'+s.slice(0,40)+'\u201d',ln)});
@@ -346,7 +349,7 @@ function table(title,over,parts,o){ // parts: lists of rows, each a list of cell
  return{w:w,h:h,pts:rect(w,h),k:.7,draw:function(x,y){var s='<g transform="translate('+r1(x)+' '+r1(y)+')"><path class="n"'+given(o||{})+' d="'+poly(rect(w,h),6)+'"/>',q=-h/2+hh;
   if(v)s+=words(v,0,-h/2+7+v.h/2,'t l');s+=words(t,0,q-7-t.h/2,'t');each(P,function(p){s+='<path class="i" d="M'+r1(-w/2)+' '+r1(q)+'H'+r1(w/2)+'"/>';each(p.rows,function(r,i){var cx=-w/2+12;each(r,function(c,j){s+=words(c,cx,q+5+21*(i+.5),'t'+(j&&r.length>2&&j>1?' l':''),1);cx+=cols[j]+14})});q+=p.h});return s+'</g>'}}}
 function classes(st,dir){
- var g={dir:dir,nodes:[],edges:[],boxes:[]},id={},K=[],cur=null,box=-1,gen=function(s){return s.replace(/~([^~]*)~/g,'<$1>')};
+ var g={dir:dir,nodes:[],edges:[],boxes:[]},id={},K=[],cur=null,box=-1,notes=[],gen=function(s){return s.replace(/~([^~]*)~/g,'<$1>')};
  function get(n){var m=/^(.*?):::([\w-]+)$/.exec(n);if(m)n=m[1];n=n.replace(/^`|`$/g,'');var k=n.replace(/~.*$/,'');if(id[k]===undefined){id[k]=K.length;K.push({name:n,over:'',f:[],m:[],box:box})}else if(/~/.test(n))K[id[k]].name=n;return id[k]}
  function member(k,s){var m=/^<<\s*(.*?)\s*>>$/.exec(s);if(m)k.over='\u00ab'+m[1]+'\u00bb';else{s=gen(s.replace(/[*$]$/,''));(/\)/.test(s)?k.m:k.f).push([s])}}
  each(st,function(x){var s=x[0],ln=x[1],m;
@@ -356,13 +359,16 @@ function classes(st,dir){
   else if(s==='}'&&box>=0)box=-1;
   else if(m=/^direction\s+(\w\w)$/.exec(s))g.dir=turn(m[1],g.dir);
   else if(m=/^<<\s*(.*?)\s*>>\s*(\S+)$/.exec(s))K[get(m[2])].over='\u00ab'+m[1]+'\u00bb';
+  else if(m=/^note\s+(?:for\s+([^\s"]+)\s+)?"([\s\S]*)"$/.exec(s))notes.push({of:m[1],t:m[2]});
   else if(/^(note|click|link|callback|cssClass|style|classDef|accTitle|accDescr|title)\b/.test(s));
   else if(m=/^(\S+?)\s*(?:"([^"]*)")?\s*(<\||\*|o|<|\(\))?(--|\.\.)(\|>|\*|o|>|\(\))?\s*(?:"([^"]*)")?\s*([^\s:]+)\s*(?::\s*([\s\S]*))?$/.exec(s)){var H={'<|':'tri','|>':'tri','*':'dia',o:'odia','<':'>','>':'>','()':'o'};
    g.edges.push({a:get(m[1]),b:get(m[7]),kind:m[4]==='..'?'dot':'',len:1,h0:m[3]?H[m[3]]:'',h1:m[5]?H[m[5]]:'',lab:m[8]?label(m[8],150,14):null,t0:m[2]?label(m[2],90,13):null,t1:m[6]?label(m[6],90,13):null})}
   else if(m=/^([^\s:]+)\s*:\s*([\s\S]+)$/.exec(s))member(K[get(m[1])],m[2]);
   else if(/^\S+$/.test(s))get(s);else oops('I cannot read this: \u201c'+s.slice(0,40)+'\u201d',ln)});
  if(cur)oops('A } is missing',st[st.length-1][1]);
- g.nodes=K.map(function(k){var t=table(gen(k.name),k.over,[k.f,k.m].filter(function(l){return l.length}));t.box=k.box;return t});return g}
+ each(notes,function(n){n.i=n.of?get(n.of):-1});
+ g.nodes=K.map(function(k){var t=table(gen(k.name),k.over,[k.f,k.m].filter(function(l){return l.length}));t.box=k.box;return t});
+ each(notes,function(n){var t=node('note',label(n.t,200),{});t.box=n.i<0?-1:K[n.i].box;g.nodes.push(t);if(n.i>=0)g.edges.push({a:n.i,b:g.nodes.length-1,kind:'dot',len:1})});return g}
 function entities(st,dir){
  var g={dir:dir,nodes:[],edges:[],boxes:[]},id={},K=[],cur=null,EL={'|o':'maybe','||':'one','}o':'any','}|':'some'},ER={'o|':'maybe','||':'one','o{':'any','|{':'some'};
  function get(n){var m=/^([^\[]+)\[([\s\S]*)\]$/.exec(n),k=unquote(m?m[1]:n);if(id[k]===undefined){id[k]=K.length;K.push({name:k,r:[]})}if(m)K[id[k]].name=unquote(m[2]);return id[k]}
@@ -379,24 +385,28 @@ function entities(st,dir){
 
 // ---- who says what to whom
 function sequence(st,room){
- var P=[],id={},O=[],deep=0,m,NUM=false,max,out;
+ var P=[],id={},O=[],deep=0,m,NUM=false,max,out,groups=[],grp=null;
  function get(n){n=n.trim();if(id[n]===undefined){id[n]=P.length;P.push({text:n})}return id[n]}
  each(st,function(x){var s=x[0],ln=x[1],m,a;
-  if(m=/^(?:create\s+)?(participant|actor)\s+([\s\S]+?)(?:@\{[^}]*\})?(?:\s+as\s+([\s\S]+))?$/.exec(s)){a=get(m[2]);if(m[3])P[a].text=unquote(m[3]);P[a].actor=m[1]==='actor'}
+  if(m=/^(?:create\s+)?(participant|actor)\s+([\s\S]+?)(?:@\{[^}]*\})?(?:\s+as\s+([\s\S]+))?$/.exec(s)){a=get(m[2]);if(m[3])P[a].text=unquote(m[3]);P[a].actor=m[1]==='actor';if(grp)grp.p.push(a)}
+  else if(m=/^box\b\s*([\s\S]*)$/.exec(s)){grp={p:[],t:m[1],o:{}};m=/^((?:rgb|hsl)a?\([^)]*\)|#?\w+)(?:\s+([\s\S]*))?$/i.exec(m[1]);if(m&&hex(m[1])){grp.t=m[2]||'';grp.o={fill:m[1]}}groups.push(grp)}
+  else if(grp&&s==='end')grp=null
   else if(/^(destroy|link|links|properties|accTitle|accDescr|title)\b/.test(s));
   else if(m=/^autonumber\b(\s+off)?/.exec(s))O.push({t:'num',on:!m[1]});
   else if(m=/^(activate|deactivate)\s+([\s\S]+)$/.exec(s))O.push({t:'act',p:get(m[2]),on:m[1]==='activate'});
   else if(m=/^note\s+(left of|right of|over)\s+([^:]+?)\s*:\s*([\s\S]*)$/i.exec(s)){a=m[2].split(',').map(get);O.push({t:'note',how:m[1].toLowerCase().split(' ')[0],a:Math.min.apply(null,a),b:Math.max.apply(null,a),text:m[3]})}
-  else if(m=/^(loop|alt|opt|par|critical|break|rect|box)\b\s*([\s\S]*)$/.exec(s)){deep++;O.push({t:'open',kind:m[1],text:m[2]})}
+  else if(m=/^(loop|alt|opt|par|critical|break|rect)\b\s*([\s\S]*)$/.exec(s)){deep++;O.push({t:'open',kind:m[1],text:m[2]})}
   else if(m=/^(else|and|option)\b\s*([\s\S]*)$/.exec(s))O.push({t:'else',text:m[2]});
   else if(s==='end'){if(!deep--)oops('There is an end here without a beginning',ln);O.push({t:'close'})}
   else if(m=/^([^:]+?)\s*(<<-->>|<<->>|-->>|->>|-->|->|--x|-x|--\)|-\))\s*([+-]?)\s*([^:]+?)\s*(?::\s*([\s\S]*))?$/.exec(s)){a=m[2];O.push({t:'msg',a:get(m[1]),b:get(m[4]),dash:/--/.test(a),h1:/>>$/.test(a)?'>':/x$/.test(a)?'x':/\)$/.test(a)?'half':'',h0:/^<</.test(a)?'>':'',act:m[3],text:m[5]||''})}
   else oops('I cannot read this: \u201c'+s.slice(0,40)+'\u201d',ln)});
- if(deep>0)oops('An end is missing',st[st.length-1][1]);if(!P.length)oops('Nothing is said here yet',1);
+ if(deep>0||grp)oops('An end is missing',st[st.length-1][1]);if(!P.length)oops('Nothing is said here yet',1);
  function build(max){
   var G=[],X=[],bx=[0,0],i,o='',lines1='',bars='',top='',y,hh,left=0,right=0,lab=O.map(function(q){return q.t==='msg'?label(q.text,q.a===q.b?max*.9:Math.abs(q.a-q.b)>1?max*1.5:max,14):q.t==='note'?label(q.text,q.b>q.a?max*1.5:max,14):q.t==='open'||q.t==='else'?label(q.text,max*1.6,13):null});
-  each(P,function(p){p.l=label(p.text,Math.min(150,max),15,true);p.w=Math.max(64,p.l.w+26);p.h=p.l.h+18+(p.actor?22:0)});hh=most(P,function(p){return p.h},0);
-  for(i=0;i+1<P.length;i++)G[i]=Math.max((P[i].w+P[i+1].w)/2+18,72);
+  each(P,function(p){p.l=label(p.text,Math.min(150,max),15,true);p.w=Math.max(64,p.l.w+26);p.h=p.l.h+18+(p.actor?22:0)});
+  groups=groups.filter(function(g){g.a=Math.min.apply(null,g.p);g.b=Math.max.apply(null,g.p);return g.p.length});
+  each(groups,function(g){if(g.a===g.b)P[g.a].w=Math.max(P[g.a].w,most(g.t.split(/\s+/),function(w){return size(w,true,false,13)},0))});hh=most(P,function(p){return p.h},0);
+  for(i=0;i+1<P.length;i++)G[i]=Math.max((P[i].w+P[i+1].w)/2+18+(groups.some(function(g){return g.b===i||g.a===i+1})?22:0),72);
   function room1(a,b,w){var have=0,i;for(i=a;i<b;i++)have+=G[i];if(have<w)for(i=a;i<b;i++)G[i]+=(w-have)/(b-a)}
   each([1,2],function(pass){each(O,function(q,j){var l=lab[j],a,b;if(q.t==='msg'&&q.a!==q.b){a=Math.min(q.a,q.b);b=Math.max(q.a,q.b);if((b-a===1)===(pass===1))room1(a,b,l.w+30+(NUM?16:0))}
    else if(pass===1&&(q.t==='msg'||q.t==='note'&&q.how==='right')){if(q.a<P.length-1)room1(q.a,q.a+1,l.w+50);else right=Math.max(right,l.w+44)}
@@ -415,7 +425,7 @@ function sequence(st,room){
      lines1+='<path class="e'+(q.dash?' dot':'')+'" d="M'+r1(a+d*(q.h0?headLen(q.h0):0))+' '+r1(y)+'H'+r1(b-d*headLen(q.h1))+'"/>'+(q.h1?head(q.h1,b-d*headLen(q.h1),y,d,0):'')+(q.h0?head(q.h0,a+d*headLen(q.h0),y,-d,0):'');
      if(l.w)texts+=words(l,(X[q.a]+X[q.b])/2+(num?d*4:0),y-l.h/2-4,Math.abs(q.a-q.b)>1?'t halo':'t');if(num)texts+=badge(no,a,y);if(q.act==='-'){off(q.a)}touch(Math.min(a,b)-14,Math.max(a,b)+14);y+=17}}
    else if(q.t==='note'){var w=l.w+20,h=l.h+12,x;if(q.how==='over'){w=Math.max(w,X[q.b]-X[q.a]+(q.b>q.a?50:0));x=(X[q.a]+X[q.b]-w)/2}else x=q.how==='right'?X[q.a]+14:X[q.a]-14-w;y+=2;notes+='<g transform="translate('+r1(x+w/2)+' '+r1(y+h/2)+')"><path class="note" d="'+poly(rect(w,h),4)+'"/>'+words(l,0,0)+'</g>';touch(x-8,x+w+8);y+=h+14}
-   else if(q.t==='open'){s=label(q.kind==='rect'||q.kind==='box'?'':q.kind,99,13,true);y+=4;stack.push({y:y,a:1e9,b:-1e9,k:s,l:l,q:q,cuts:[],d:stack.length});y+=q.kind==='rect'||q.kind==='box'?8:Math.max(s.h,l.h)+16}
+   else if(q.t==='open'){s=label(q.kind==='rect'?'':q.kind,99,13,true);y+=4;stack.push({y:y,a:1e9,b:-1e9,k:s,l:l,q:q,cuts:[],d:stack.length});y+=q.kind==='rect'?8:Math.max(s.h,l.h)+16}
    else if(q.t==='else'){f=stack[stack.length-1];if(f){y+=2;f.cuts.push([y,l]);y+=l.w?l.h+12:12}}
    else if(q.t==='close'){f=stack.pop();if(f.a>f.b){f.a=X[0];f.b=X[P.length-1]}var col=f.q.kind==='rect'?/^(rgba?\([\d\s.,%]+\)|#[0-9a-f]{3,8}|[a-z]+)$/i.exec(f.q.text.trim()):null,k0=f.k.w?f.k.w+18:0;f.a=Math.min(f.a,f.b-k0-(col?0:f.l.w)-20);y+=1;touch(f.a-8,f.b+8);bx=[Math.min(bx[0],f.a-2),Math.max(bx[1],f.b+2)];
      frames='<g transform="translate('+r1((f.a+f.b)/2)+' '+r1((f.y+y)/2)+')"><path class="g"'+(col?' style="fill:'+esc(col[1])+';stroke:none;fill-opacity:.35"':'')+' d="'+poly(rect(f.b-f.a,y-f.y),8)+'"/></g>'+frames;
@@ -424,8 +434,11 @@ function sequence(st,room){
   each(P,function(p,i){while(on[i].length)off(i)});y+=6;var last=y,twice=y>560;
   function person(p,i,y0){var h=p.h,yy=y0?y0:hh-h,s='<g transform="translate('+r1(X[i])+' '+r1(yy+h/2)+')">';if(p.actor)s+='<path class="n s" d="'+arc(0,-h/2+7,6,6,0,2*PI,'M')+'Z"/><path class="n s" d="M-12 '+r1(-h/2+26)+arc(0,-h/2+26,12,11,PI,2*PI)+'Z"/>'+words(p.l,0,h/2-p.l.h/2-4);else s+='<path class="n s" d="'+poly(rect(p.w,h),8)+'"/>'+words(p.l,0,0);return s+'</g>'}
   each(P,function(p,i){o+='<path class="i life" d="M'+r1(X[i])+' '+r1(hh)+'V'+r1(last)+'"/>';top+=person(p,i);if(twice)top+=person(p,i,last)});
-  bx=[Math.min(bx[0],0),Math.max(bx[1],wide)];
-  return{w:bx[1]-bx[0],h:last+(twice?hh:0),svg:'<g transform="translate('+r1(-bx[0])+' 0)">'+frames+o+bars+lines1+notes+top+texts+'</g>'}}
+  bx=[Math.min(bx[0],0),Math.max(bx[1],wide)];var gh=0,back='',tall=last+(twice?hh:0);
+  each(groups,function(g){g.x=X[g.a]-P[g.a].w/2-10;g.z=X[g.b]+P[g.b].w/2+10;g.l=label(g.t,g.z-g.x-8,13,true);gh=Math.max(gh,(g.l.w?g.l.h:0)+12);bx=[Math.min(bx[0],g.x),Math.max(bx[1],g.z)]});
+  each(groups,function(g){ // those who belong together stand on one ground, with its name above them
+   back+='<g transform="translate('+r1((g.x+g.z)/2)+' '+r1((tall+10-gh)/2)+')"><path class="g"'+(g.o.fill?' style="fill:'+esc(g.o.fill)+';fill-opacity:.16;stroke:none"':'')+' d="'+poly(rect(g.z-g.x,tall+10+gh),10)+'"/></g>'+(g.l.w?words(g.l,(g.x+g.z)/2,5-gh+g.l.h/2,'t u'):'')});
+  return{w:bx[1]-bx[0],h:tall+gh+(gh?10:0),svg:'<g transform="translate('+r1(-bx[0])+' '+r1(gh)+')">'+back+frames+o+bars+lines1+notes+top+texts+'</g>'}}
  function badge(n,x,y){return'<g transform="translate('+r1(x)+' '+r1(y)+')"><path class="b" d="'+oval(9,9)+'"/><text class="bt" text-anchor="middle" y="4" font-size="11">'+n+'</text></g>'}
  NUM=O.some(function(q){return q.t==='num'});for(max=185;;max-=30){out=build(max);if(out.w<=room||max<110)return out}}
 
@@ -450,13 +463,14 @@ function pie(st,rest){
  var ky=y+r-ks.length*26/2+13;each(ks,function(k,i){o+='<rect class="s'+i%6+'" x="'+r1(2*r+34)+'" y="'+r1(ky+i*26-7)+'" width="14" height="14" rx="4"/>'+words(k,2*r+56,ky+i*26,'t',1)});
  var w=2*r+58+kw;if(t)o+=words(t,w/2,t.h/2,'t');return{w:w,h:Math.max(y+2*r,ky+ks.length*26),svg:o}}
 
-W.Diagram=function(text,h){
+W.Diagram=draw1;W.Diagram.sums=SUMS;
+function draw1(text,h){
  how=h;var title='',room=h.wide||900,st,m,kind,rest,dir,g,d,skip=0,wide=room;text=String(text).replace(/\r/g,'').replace(/\u00a0/g,' ');
  m=/^\s*---\n([\s\S]*?)\n---[ \t]*\n/.exec(text);if(m){skip=m[0].split('\n').length-1;text=text.slice(m[0].length);m=/^title:\s*(.*)$/m.exec(m[1]);if(m)title=unquote(m[1])}
  try{
  st=lines(text,true);if(!st.length)oops('Nothing is drawn yet. Begin with \u201cflowchart TD\u201d',1);m=/^([\w-]+)\b\s*([\s\S]*)$/.exec(st[0][0]);kind=m?m[1]:'';rest=m?m[2]:'';
  if(kind==='graph'||kind==='flowchart'||kind==='flowchart-elk'){m=/^(TB|TD|BT|RL|LR|[<>^v])(?=\s|$)\s*/i.exec(rest);dir=m?turn(m[1],'TB'):'TB';rest=m?rest.slice(m[0].length):rest;st=st.slice(1);if(rest)st.unshift([rest,1]);g=function(max,to){var z=flowchart(st,room,to||dir);return z};kind='flowchart'}
- else if(/^stateDiagram/.test(kind)){st=st.slice(1);g=function(max,to){return states(st,to||'TB')};kind='state'}
+ else if(/^stateDiagram/.test(kind)){st=lines(text.replace(/[ \t]%%[^\n{][^\n]*/g,''),true).slice(1);g=function(max,to){return states(st,to||'TB')};kind='state'}
  else if(/^classDiagram/.test(kind)){st=lines(text,false).slice(1);g=function(max,to){return classes(st,to||'TB')};kind='class'}
  else if(kind==='erDiagram'){st=lines(text,false).slice(1);g=function(max,to){return entities(st,to||'TB')};kind='er'}
  else if(kind==='sequenceDiagram'){st=lines(text,true).slice(1);d=sequence(st,room);kind='sequence'}
@@ -466,5 +480,5 @@ W.Diagram=function(text,h){
  if(g){d=g();dir=d.dir;if(!d.nodes.length)oops('Nothing is drawn yet',1);if(d.nodes.length>600)oops('This is too large to draw',1);d=graph(d,room);if(/LR|RL/.test(dir)&&d.w>room*1.75){var v=g(0,'TB');v.dir='TB';each(v.boxes,function(b){b.dir=''});v=graph(v,room);if(v.w<=room*1.1)d=v}} // too long for the screen: rather downwards than too small to read
  }catch(e){if(e.line)e.line+=skip;throw e}
  var t=title?label(title,Math.max(d.w,240),18,true):null,th=t?t.h+18:0,w=Math.ceil(Math.max(d.w,t?t.w:0)+4),hh=Math.ceil(d.h+th+4);
- return{kind:kind,w:w,h:hh,svg:'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 '+w+' '+hh+'" role="img">'+(t?words(t,w/2,t.h/2+2,'t'):'')+'<g transform="translate('+r1((w-d.w)/2)+' '+r1(th+2)+')">'+d.svg+'</g></svg>'}};
+ return{kind:kind,w:w,h:hh,svg:'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 '+w+' '+hh+'" role="img">'+(t?words(t,w/2,t.h/2+2,'t'):'')+'<g transform="translate('+r1((w-d.w)/2)+' '+r1(th+2)+')">'+d.svg+'</g></svg>'}}
 })(window);

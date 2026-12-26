@@ -55,7 +55,7 @@ textarea,input{font:inherit;color:inherit;background:none;border:0;outline:0;bor
 .ed textarea{display:block;width:100%;resize:none;overflow:hidden;field-sizing:content;min-height:1.5em;line-height:inherit;caret-color:var(--a)}
 .ed.h textarea{font-weight:700;font-size:1.3em;line-height:1.25}.ed:not(.p):not(.h):not(.l):not(.q) textarea{font:.8em/1.55 "Droid Sans Mono",monospace;white-space:pre-wrap;overflow-wrap:anywhere}
 .live{margin-top:.5em;text-align:center;overflow-x:auto}
-#kit{position:fixed;left:0;right:0;bottom:0;z-index:4;display:none;justify-content:center;overflow-x:auto;background:var(--bg);border-top:1px solid var(--line);font:600 17px var(--ui)}.open #kit{display:flex}
+#kit{position:fixed;left:0;right:0;bottom:0;z-index:4;display:none;justify-content:safe center;overflow-x:auto;background:var(--bg);border-top:1px solid var(--line);font:600 17px var(--ui)}.open #kit{display:flex}
 /* around the text */
 button{font:inherit;color:inherit;background:none;border:0;padding:0;margin:0;border-radius:10px;min-width:48px;min-height:48px;cursor:pointer}button:active{background:var(--tint)}button:disabled{opacity:.3}
 button:focus-visible,input:focus-visible,a:focus-visible{outline:2px solid var(--a);outline-offset:-2px}textarea:focus-visible,#q:focus-visible,#find input:focus-visible{outline:0}

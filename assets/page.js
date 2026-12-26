@@ -47,13 +47,15 @@ function ready(e){each(e.querySelectorAll('.tx,pre[data-lang]'),near);each(e.que
 var drawings={},nibs=null,scale1='',again=0;
 function space(){return W.innerWidth-(has('dock')?330:0)-44}
 function broad(v){return Math.round(v/(v<600?.68:Math.max(.75,size*.04)))}
-function measured(t,b,i,px){if(!nibs)nibs=make('canvas').getContext('2d');nibs.font=(i?'italic ':'')+(b?'700 ':'400 ')+px+'px '+(face==='sans'?'system-ui,sans-serif':'B,"Noto Serif",serif');return nibs.measureText(t).width}
+function pen1(){return nibs||(nibs=make('canvas').getContext('2d'))}
+function hue(c){var p=pen1(),s;p.fillStyle='#010203';p.fillStyle=c;s=p.fillStyle;return s==='#010203'?null:s} // what a colour's name means; the pen keeps the last one if there is no such colour
+function measured(t,b,i,px){pen1().font=(i?'italic ':'')+(b?'700 ':'400 ')+px+'px '+(face==='sans'?'system-ui,sans-serif':'B,"Noto Serif",serif');return nibs.measureText(t).width}
 function formula(s,max,px,b){ // a label with formulas in it
- if(!need('math'))return null;var e=make('div','dm'),h='',l=s.split(/(\$\$?[^$\n]+\$\$?)/),r;each(l,function(x){h+=/^\$.*\$$/.test(x)?tex(x.replace(/^\$+|\$+$/g,''),false):make('i','',x).innerHTML.replace(/\n/g,'<br>')});
+ if(!need('math'))return null;var e=make('div','dm'),h='',l=s.split(W.Diagram.sums),r;each(l,function(x,i){h+=i%2?tex(x.replace(/^\$+|\$+$/g,''),false):make('i','',x).innerHTML.replace(/\n/g,'<br>')});
  e.innerHTML=h=b?'<b>'+h+'</b>':h;e.style.cssText='position:absolute;visibility:hidden;width:max-content;max-width:'+max*1.3+'px;font-size:'+px+'px';B.appendChild(e);r={html:h,w:(e.offsetWidth||60)+2,h:e.offsetHeight||22};B.removeChild(e);return r}
 function picture(s,v){ // for a place v wide: {svg, w}, or {no: why not}
  var n=broad(v||space()),k=face+n+'\n'+s;if(drawings[k])return drawings[k];if(++drawings.n>80||!drawings.n)drawings={n:1};
- try{return drawings[k]=W.Diagram(s,{wide:n,size:measured,math:formula})}catch(e){return drawings[k]={no:(e.line&&!e.other?'Line '+e.line+': ':'')+e.message}}}
+ try{return drawings[k]=W.Diagram(s,{wide:n,size:measured,math:formula,hex:hue})}catch(e){return drawings[k]={no:(e.line&&!e.other?'Line '+e.line+': ':'')+e.message}}}
 function hang(e,r){e.className='dg';e.innerHTML=r.svg;e.style.setProperty('--nw',String(r.w))}
 function figure(e){ // the text of it stays in the page, out of sight
  var r=picture(e.textContent),n=e.nextSibling;if(!n||n.className!=='dg'&&n.className!=='why')n=e.parentNode.insertBefore(make('div'),n);
@@ -76,7 +78,7 @@ var FIRST={Steps:'flowchart TD\n    A([Start]) --> B{Does it hold?}\n    B -->|y
  Ideas:'mindmap\n  root((Subject))\n    First idea\n      a detail\n    Second idea\n    Third idea',
  Shares:'pie title Where the time goes\n    "Writing" : 60\n    "Reading" : 40'};
 function chart(k){ // a new one after the open piece, to be changed
- var g=ed,s='```mermaid\n'+FIRST[k]+'\n```',r,a;if(!g)return;sync();if(g.bad)return;r=g.fresh?g.after:g.z;ed=null;flag('open',false);a=call('insert',r,s);if(a.no){say(a.no);draw(doc);return}draw(a);startAt(a.line,s.length-4)}
+ var g=ed,s='```mermaid\n'+FIRST[k]+'\n```',r,a;if(!g)return;sync();if(g.bad)return;r=g.fresh?g.after:g.z;ed=null;flag('open',false);a=call('insert',doc.turn,r,s);if(a.no){say(a.no);draw(doc);return}draw(a);startAt(a.line,s.length-4)}
 function charts(){say('A diagram of',['Steps','Messages','States','Ideas','Shares'].map(function(k){return[k,function(){chart(k)}]}),true)}
 
 // ---- the document on the page
@@ -106,7 +108,8 @@ function bar(){
  var d=doc;$('t').textContent=d?(d.dirty?'• ':'')+(d.name||''):'';$('sv').hidden=!(d&&d.dirty);$('pen').disabled=$('b-talk').disabled=!d||d.foreign;if(talk)$('pen').disabled=true;
  each(['b-find','pen','b-talk'],function(i){$(i).hidden=!d});each($('kit').children,function(b){var k=b.getAttribute('data-k');if(k==='u')b.disabled=!d||!d.undo&&!(ed&&ed.t.value!==ed.old);if(k==='r')b.disabled=!d||!d.redo})}
 function show(first){ // another document, or the same one read again
- var r=call('page',!!first),i,b,n;if(!r){home();return}if(!first&&doc&&r.id!==doc.id){show(true);return}
+ var r,i,b,n,t='';if(first&&ed){r=call('around');if(r&&doc&&r.turn===doc.turn)sync();if(ed.t.value!==ed.old)t=ed.t.value} // typed while it was being opened: for the one before
+ r=call('page',!!first);if(!r){home();return}if(!first&&doc&&r.id!==doc.id){show(true);return}
  $('home').hidden=true;P.hidden=$('end').hidden=false;
  if(first){n=talk&&talk.changed&&!talk.open;if(talk)end(false,true);if(n)say('The new text was not kept.',[['Copy it',function(){App.copy(App.now())}]]);else say('');ed=null;flag('open',false);html={};els={};P.innerHTML='';write(false);find(false)}
  draw(r);D.title=r.title||r.name;ends();
@@ -114,7 +117,8 @@ function show(first){ // another document, or the same one read again
   if(goal){var g=$('fi');W.scrollTo(0,0);g.value=goal;goal='';$('find').hidden=false;look();if(!hits.length)find(false)} // found by its words: there they are
   if(tab==='files'&&doc.path)for(i=dir1(doc.path);i;i=dir1(i))if(tree.p[i]===0)delete tree.p[i];reveal=true;if(has('dock')&&tab!=='heads')side();
   flag('away',false);if(r.restored)ask('Changes that were not saved are back.',[['Discard them',function(){App.reload()}],['Save',save]]);
-  if(r.foreign)say('This file is not UTF-8. It can be read here, but not changed.');if(!r.blocks.length&&!r.foreign)write(true)}
+  if(r.foreign)say('This file is not UTF-8. It can be read here, but not changed.');if(!r.blocks.length&&!r.foreign)write(true);
+  if(t.trim())say('The last words you typed came too late for the document before this one.',[['Copy them',function(){App.copy(t)}]],true)}
  mark()}
 function ask(text,acts){ // a question about this document only
  var id=doc&&doc.id;say(text,acts.map(function(a){return[a[0],function(){if(doc&&doc.id===id)a[1]()}]}),true)}
@@ -140,14 +144,14 @@ function open(a,z,kd,at,fresh){ // lines a to z, or a new piece after line a
  t.addEventListener('keydown',keys);t.addEventListener('beforeinput',function(ev){if(ev.inputType==='insertLineBreak'||ev.inputType==='insertParagraph'){if(!held&&enter())ev.preventDefault()}});
  draw(doc);live();grow(t);t.focus({preventScroll:true});t.setSelectionRange(at,at);flag('open',true);seen()}
 function grow(t){if(W.CSS&&W.CSS.supports&&W.CSS.supports('field-sizing','content'))return;t.style.height='auto';t.style.height=t.scrollHeight+'px'}
-function seen(){var r=ed.e.getBoundingClientRect(),h=W.innerHeight-70;if(r.top<64||r.top>h-40)W.scrollBy(0,r.top-h/3);else if(r.bottom>h&&r.bottom-r.top<h-80)W.scrollBy(0,r.bottom-h)}
+function seen(){var r=ed.e.getBoundingClientRect(),h=W.innerHeight-70,t=ed.t,y;if(r.bottom-r.top>h-80){y=r.top+(lines(t.value.slice(0,t.selectionStart))-.5)/lines(t.value)*(r.bottom-r.top);if(y<80||y>h)W.scrollBy(0,y-h/3);return}if(r.top<64||r.top>h-40)W.scrollBy(0,r.top-h/3);else if(r.bottom>h&&r.bottom-r.top<h-80)W.scrollBy(0,r.bottom-h)}
 function live(){ // a formula or a diagram is seen while it is written
  var g=ed,m=g.kind!=='s'&&FENCE.exec(g.t.value);flag1(g.e,'duo',!!m);if(!m&&g.kind!=='m'){if(g.live){g.e.removeChild(g.live);g.live=null}return}
  if(!g.live)g.e.appendChild(g.live=make('div','live'));if(m)sketch(g.live,m[1]);else if(need('math'))g.live.innerHTML=tex(g.t.value.replace(/^\s*(\$\$|\\\[)|(\$\$|\\\])\s*$/g,''),true)}
 function sync(){ // what is written goes into the document; the piece stays open
  var g=ed,v,r;W.clearTimeout(typing);if(!g||g.bad)return;v=g.t.value;if(v===g.old)return;
- if(g.fresh){if(!v.trim())return;r=call('insert',g.after,v);if(!r.no){g.a=r.line;g.fresh=false}}
- else r=call('edit',g.a,g.z,g.old,v);
+ if(g.fresh){if(!v.trim())return;r=call('insert',doc.turn,g.after,v);if(!r.no){g.a=r.line;g.fresh=false}}
+ else r=call('edit',doc.turn,g.a,g.z,g.old,v);
  if(r.no){g.bad=true;say(r.no,null,true);return}
  if(!v.trim()){g.fresh=true;g.after=g.a-1;g.old=v='';}
  g.old=v;g.z=g.a+lines(v)-1;draw(r)}
@@ -159,21 +163,21 @@ var held=false;
 function enter(){ // Enter: a new paragraph; in a list, the next item. Elsewhere, and with Shift, a new line
  var g=ed,t=g.t,v=t.value,s=t.selectionStart,a=v.slice(0,s),z=v.slice(t.selectionEnd),l,m,r;
  if(g.kind==='p'||g.kind==='h'){
-  l=a.slice(a.lastIndexOf('\n')+1);if(/^\s*([-*+]|\d+[.)])\s+\S/.test(l)||/^\s*(```|\$\$|\||>)/.test(a)){if(!/^\s*([-*+]|\d+[.)])\s/.test(l))return false}
+  l=a.slice(a.lastIndexOf('\n')+1);if(/^\s*([-*+]|\d+[.)])\s+\S/.test(l)||/^\s*([-*+]|\d+[.)])\s+$/.test(l)&&/\n/.test(a)||/^\s*(```|\$\$|\||>)/.test(a)){if(!/^\s*([-*+]|\d+[.)])\s/.test(l))return false}
   else{
    a=a.replace(/\s+$/,'');z=z.replace(/^\s+/,'');if(!a&&!z)return true;
    if(!a){r=g.fresh?g.after:g.a-1;t.value=z;sync();leave();open(r,r,'p',0,true);return true}
-   t.value=a;sync();if(g.bad)return true;r=g.z;ed=null;
-   if(z){a=call('insert',r,z);if(a.no){say(a.no);return true}flag('open',false);draw(a);startAt(a.line,0)}else open(r,r,'p',0,true);
+   t.value=a;sync();if(g.bad){t.value=v;return true}r=g.z;ed=null;
+   if(z){a=call('insert',doc.turn,r,z);if(a.no){ed=g;g.bad=true;t.value=v;say(a.no,null,true);return true}flag('open',false);draw(a);startAt(a.line,0)}else open(r,r,'p',0,true);
    return true}}
  l=a.slice(a.lastIndexOf('\n')+1);m=/^(\s*(?:>\s*)*)([-*+]|(\d+)([.)]))(\s+)(\[[ xX]\]\s+)?(.*)$/.exec(l);
  if(!m||g.kind==='c'||g.kind==='m')return false;
  if(!m[7].trim()&&!z.split('\n')[0].trim()){ // an empty item ends the list
-  a=a.slice(0,a.length-l.length).replace(/\n$/,'');t.value=a+(z.trim()?z:'');sync();if(g.bad)return true;if(z.trim()||g.fresh)return true;r=g.z;ed=null;open(r,r,'p',0,true);return true}
+  a=a.slice(0,a.length-l.length).replace(/\n$/,'');if(z.trim()){if(a)a+=g.kind==='f'?'\n':'\n\n';t.value=a+z;t.setSelectionRange(a.length,a.length);t.dispatchEvent(new W.Event('input'));return true}t.value=a;sync();if(g.bad||g.fresh)return true;r=g.z;ed=null;open(r,r,'p',0,true);return true}
  type('\n'+m[1]+(m[3]?(+m[3]+1)+m[4]:m[2])+m[5]+(m[6]?'[ ] ':''));return true}
 function type(s,back){var t=ed.t,a=t.selectionStart;t.setRangeText(s,a,t.selectionEnd,'end');if(back)t.setSelectionRange(a+s.length-back,a+s.length-back);t.dispatchEvent(new W.Event('input'));}
 function wrap(l,r){var t=ed.t,a=t.selectionStart,z=t.selectionEnd,s=t.value.slice(a,z);
- if(t.value.slice(a-l.length,a)===l&&t.value.slice(z,z+r.length)===r){t.setRangeText(s,a-l.length,z+r.length);t.setSelectionRange(a-l.length,z-l.length)}
+ if(t.value.slice(a-l.length,a)===l&&t.value.slice(z,z+r.length)===r&&(l!=='*'||/\**$/.exec(t.value.slice(0,a))[0].length%2)){t.setRangeText(s,a-l.length,z+r.length);t.setSelectionRange(a-l.length,z-l.length)}
  else{t.setRangeText(l+s+r,a,z);t.setSelectionRange(a+l.length,a+l.length+s.length)}t.dispatchEvent(new W.Event('input'))}
 function lead(m,re){ // puts a mark at the start of the line, or takes it away
  var t=ed.t,v=t.value,s=t.selectionStart,a=v.lastIndexOf('\n',s-1)+1,l=v.slice(a),x=re.exec(l),n=x?x[0].length:0,same=x&&x[0]===m;
@@ -191,7 +195,7 @@ function keys(ev){
  else if(k==='Backspace'&&t.selectionEnd===0){
   if(ed.fresh){if(!t.value.trim()){ev.preventDefault();step(-1)}return}
   if(ed.kind!=='p')return;sync();if(ed.fresh){ev.preventDefault();step(-1);return}i=find1(ed.a)-1;b=doc.blocks[i];if(ed.bad||!b||b[3]!=='p'&&b[3]!=='h')return;ev.preventDefault();
-  s=App.source(b[1],b[2]);o=App.source(b[1],ed.z);k=t.value;s=s&&!/\s$/.test(s)&&b[3]==='p'?s+' ':s;i=call('edit',b[1],ed.z,o,s+k);if(i.no){say(i.no);return}
+  s=App.source(b[1],b[2]);o=App.source(b[1],ed.z);k=t.value;s=s&&!/\s$/.test(s)&&b[3]==='p'?s+' ':s;i=call('edit',doc.turn,b[1],ed.z,o,s+k);if(i.no){say(i.no);return}
   c=b[1];ed=null;draw(i);startAt(c,s.length)}
  else if(k==='Tab'){ev.preventDefault();if(ed.kind==='l'){s=t.value.lastIndexOf('\n',t.selectionStart-1)+1;b=t.selectionStart;if(ev.shiftKey){o=/^ {1,4}/.exec(t.value.slice(s));if(o){t.setRangeText('',s,s+o[0].length);t.setSelectionRange(Math.max(s,b-o[0].length),Math.max(s,b-o[0].length))}}else{t.setRangeText('    ',s,s);t.setSelectionRange(b+4,b+4)}t.dispatchEvent(new W.Event('input'))}else type('    ')}
  else if(c&&k==='b'){ev.preventDefault();wrap('**','**')}else if(c&&k==='i'){ev.preventDefault();wrap('*','*')}}
@@ -206,10 +210,10 @@ function spot(src,m){ // where they are in the Markdown: the same words around t
 function shut1(line){ // closes the open piece; the answer is where that line has gone, or -1 if the piece would not close
  var g=ed,n=doc.lines,after=g&&line>(g.fresh?g.after:g.z);leave();return ed?-1:line+(after?doc.lines-n:0)}
 P.addEventListener('click',function(ev){
- var x=ev.target,a=x.closest?x.closest('a[href]'):null,e,b,h,m;
- if(a){ev.preventDefault();if(talk)return;h=a.getAttribute('href');link(h);return}
+ var x=ev.target,a=x.closest?x.closest('a[href]')||x.closest('.pic[data-h]'):null,e,b,h,m;
+ if(a){ev.preventDefault();if(talk)return;h=a.getAttribute('href')||a.getAttribute('data-h');link(h);return}
  if(talk){if(x.tagName==='INPUT')ev.preventDefault();return}
- if(x.tagName==='INPUT'&&x.getAttribute('data-l')){ev.preventDefault();if(!writing)return;h=shut1(+x.getAttribute('data-l'));if(h<0)return;h=call('tick',h);if(h.no)say(h.no);else draw(h);return}
+ if(x.tagName==='INPUT'&&x.getAttribute('data-l')){ev.preventDefault();if(!writing)return;h=shut1(+x.getAttribute('data-l'));if(h<0)return;h=call('tick',doc.turn,h);if(h.no)say(h.no);else draw(h);return}
  if(W.getSelection&&String(W.getSelection()))return;
  if(!writing){if(!has('dock'))flag('away',!has('away'));return}
  if(ed&&ed.e.contains(x))return;
@@ -226,7 +230,7 @@ each($('kit').children,function(b){b.addEventListener('mousedown',function(ev){e
  if(k==='b')wrap('**','**');else if(k==='i')wrap('*','*');else if(k==='c')wrap('`','`');else if(k==='m')wrap('$','$');else if(k==='d')charts();else if(k==='x')leave();
  else if(k==='h'){var m=/^#* /.exec(ed.t.value.slice(ed.t.value.lastIndexOf('\n',ed.t.selectionStart-1)+1)),n=m?m[0].length-1:0;lead(n>2?m[0]:'#######'.slice(0,n+1)+' ',/^#+ /)}
  else if(k==='l')lead('- ',/^\s*[-*+] (\[[ xX]\] )?/);else if(k==='t')lead('- [ ] ',/^\s*[-*+] (\[[ xX]\] )?/)})});
-function back(yes){var r;if(ed)sync();if(ed&&ed.bad)return;ed=null;flag('open',false);r=call('step',yes);if(r.no){draw(doc);say(r.no);return}draw(r);var b=doc.blocks[find1(r.line)],e=b&&els[b[0]];if(e){e=e.getBoundingClientRect();if(e.top<64||e.top>W.innerHeight-80)W.scrollBy(0,e.top-W.innerHeight/3)}}
+function back(yes){var r;if(ed)sync();if(ed&&ed.bad)return;ed=null;flag('open',false);r=call('step',doc.turn,yes);if(r.no){draw(doc);say(r.no);return}draw(r);var b=doc.blocks[find1(r.line)],e=b&&els[b[0]];if(e){e=e.getBoundingClientRect();if(e.top<64||e.top>W.innerHeight-80)W.scrollBy(0,e.top-W.innerHeight/3)}}
 function save(){leave();App.save(false)}
 function code(){if(!doc||doc.foreign||talk)return;if(ed&&ed.kind==='s'){leave();return}leave();if(!writing)write(true);if(ed)leave();open(0,doc.lines-1,'s',0)}
 
@@ -249,7 +253,7 @@ function paint(move){
 var pinned=App.get('pin')==='1',pull=null;
 function panel(yes){ // over the text, or, if it is pinned and there is room, beside it
  var d=pinned&&W.innerWidth>=900,a=D.activeElement,set1=function(){flag('panel',yes&&!d);flag('dock',yes&&d)};
- if((yes&&d)!==has('dock'))hold(set1);else set1();App.set('dock',yes&&d?'1':'');shutBox();$('b-side').setAttribute('aria-expanded',String(!!yes));$('pin').setAttribute('aria-pressed',String(pinned));
+ if((yes&&d)!==has('dock'))hold(set1);else set1();if(W.innerWidth>=900)App.set('dock',yes&&d?'1':'');shutBox();$('b-side').setAttribute('aria-expanded',String(!!yes));$('pin').setAttribute('aria-pressed',String(pinned));
  if(yes){reveal=true;side()}else if(a&&a.blur&&$('side').contains(a))a.blur();fit()}
 function shown1(){return has('panel')||has('dock')}
 function runs(e){ // it moves sideways itself, or is written in
@@ -409,7 +413,7 @@ function place(l){ // the pieces that change, with old and new words; true if th
 function answer(d){
  var g=talk,q;
  if(!g||d.id!==g.id||!g.open||d.v<g.v)return;g.v=d.v;
- if(d.parts){if(place(d.parts))draw(doc)}g.open=!d.done;if(d.done){if(d.bad&&g.last&&!g.mark)words(g.last);g.last=null} // not answered: the same words again
+ if(d.parts){if(place(d.parts))draw(doc)}g.open=!d.done;if(d.done){if(d.bad&&g.last&&!g.mark)words(g.last);g.last=null;if(d.bad&&!chat&&!$('k-q').value){$('k-q').value=g.asked+(g.next?'\n'+g.next:'');g.next=''}} // not answered: the same words again
  g.changed=d.changed;tell(d.say||(d.done?'':'…'),d.bad);if(d.kind==='out')join(true);$('k-t').className=d.kind==='limit'?'on':'';
  if(!g.seen&&g.parts.length){g.seen=true;g.at=0;see(g.parts[0].e)}signs();
  if(d.done&&g.next){q=g.next;g.next='';ask1(q)}else if(d.done&&chat&&!said)speak(d.say)}
@@ -418,17 +422,17 @@ function ask1(q){
  c=g.mark;if(c&&c.a!=null&&!g.whole&&(c.a<g.a||c.z>g.z)){ // elsewhere: the talk moves there, unless something new is waiting here
   if(g.changed){$('k-q').value=q;tell('Those words are outside the passage that has changed. Keep it or go back first.',true);signs();return}
   r=call('talk',c.a,c.z);if(r.no){tell(r.no+'.',true);return}g.a=r.a;g.z=r.z;g.v=0;g.at=-1;place([]);draw(doc)}
- r=call('ask',q,agent(),c?c.f.trim():'',c?(c.a!=null?App.source(c.a,c.z):c.part):'');if(r.no)return;free();words(null);g.last=c;g.open=true;g.id=r.id;g.seen=false;tell('…');signs()}
-function send(){var q=$('k-q').value;$('k-q').value='';typed='';left=null;if(q.trim())ask1(q);else if(talk&&talk.open)halt();signs()}
-function halt(){var d=call('hush');if(!talk||d.no!=null)return;talk.next='';d.id=talk.id;answer(d)}
+ r=call('ask',q,agent(),c?c.f.trim():'',c?(c.a!=null?App.source(c.a,c.z):c.part):'');if(r.no)return;free();words(null);g.last=c;g.asked=q;g.open=true;g.id=r.id;g.seen=false;tell('…');signs()}
+function send(){var q=$('k-q').value,h=hear&&said;if(h)deaf();$('k-q').value='';typed='';left=null;if(q.trim())ask1(q);else if(talk&&talk.open)halt();if(h)listen();signs()}
+function halt(){var d=call('hush');if(!talk||d.no!=null)return;if(chat)talk.next='';d.id=talk.id;answer(d)}
 function moved(){ // another program has written the file: the passage may stand elsewhere now
- words(null);
+ words(null);talk.last=null;
  var d=call('where'),g=talk,q;if(d.no==null){g.a=d.a;g.z=d.z;g.v=d.v;place(d.parts);g.changed=d.changed;if(g.open&&d.done){g.open=false;tell(d.say)}signs();q=g.next;if(!g.open&&q){g.next='';ask1(q)}return}
- q=g.changed;end(false,true);say(d.no+'.',q?[['Copy the new text',function(){App.copy(App.now())}]]:null,true)}
+ end(false,true);say(d.no+'.',g.changed?[['Copy the new text',function(){App.copy(App.now())}]]:null,true)}
 function end(yes,quiet){
  var g=talk,r=null;if(!g)return;
  if(yes){if(g.open||!g.changed)return;r=call('keep');if(r.no){say(r.no+'.',[['Copy the new text',function(){App.copy(App.now())}]],true);return}}
- voice(false);App.hush();words(null);talk=null;flag('talking',false);$('talk').hidden=true;$('k-q').value='';draw(r||doc);
+ voice(false);r=r||null;var h=call('hush');if(!yes)g.changed=!!h.changed;words(null);talk=null;flag('talking',false);$('talk').hidden=true;$('k-q').value='';draw(r||doc);
  if(yes)say('Kept.',[['Undo',function(){if(!talk)back(true)}]]);
  else if(g.changed&&!quiet){var id=doc.id;say('Your text is as it was.',[['Take the new one after all',function(){if(talk||!doc||doc.id!==id)return;if(ed)leave();var x=call('keep');if(x.no)say(x.no+'.');else draw(x)}]])}}
 function signs(){
@@ -443,7 +447,7 @@ function account(x){ // what became of signing in or out
  var g=talk;if(x.coming||x.yet){if(g&&!App.account())tell(x.coming?'Signing you in…':'You are not signed in yet.');return}lists();
  if(x.why){if(g){join(!App.account());tell(x.why+'.',true)}else say(x.why+'.',null,true);return}
  if(!x['in']){if(g)join(true);say(x.told?'Signed out. What you talked about is forgotten here.':'Signed out here, but ChatGPT could not be told. You can disconnect Inkwell in its settings.',x.told?null:[['Open them',usage]],true);return}
- if(g){tell('');join(false);$('k-q').focus()}
+ if(g){tell('');join(false);listen();if(!chat)$('k-q').focus()}
  if(App.get('talk.hello')!=='1'){App.set('talk.hello','1');say('You’re using your ChatGPT plan. What you ask here counts toward it; you can manage that in ChatGPT’s settings.',[['Got it',function(){}],['Manage usage',usage]],true)}
  else say('Signed in'+(x.email?' as '+x.email:'')+'.')}
 function usage(){App.go('https://chatgpt.com/settings/usage')}
@@ -465,7 +469,7 @@ $('k-q').addEventListener('keydown',function(ev){if(ev.isComposing||ev.key!=='En
 // ---- by voice: say it, hear the answer, say the next thing
 function tongues(){return (App.tongues()||'en-US').split(',')}
 function tongue(){var l=tongues(),k=App.get('talk.tongue');return l.indexOf(k)>=0?k:l[0]}
-function voice(on){chat=!!on&&App.ears();silent=0;hush1();deaf();if(chat)listen();signs()}
+function voice(on){if(on&&hear&&said)$('k-q').value=typed;chat=!!on&&App.ears();silent=0;hush1();deaf();if(chat)listen();signs()}
 function mute(on){ // off means off at once: what it has heard so far waits in the box, and is not sent
  var q=$('k-q');if(on&&hear&&said)left={all:q.value,typed:typed};if(!on&&left){if(q.value===left.all)q.value=left.typed;left=null}
  muted=on;App.set('talk.mute',on?'1':'');silent=0;if(on)deaf();else listen();signs()}
@@ -475,7 +479,7 @@ function listen(){if(!chat||muted||hear||speaking||!talk||!$('k-join').hidden)re
 function plus(a,b){return a&&!/\s$/.test(a)?a+' '+b:a+b}
 function heard(d){
  if(d.n!==hear)return;if(d.got){said=d.got;$('k-q').value=plus(typed,said)}if(!d.end)return;
- var s=said;hear=0;said='';if(d.why){tell(d.why+'.',true);chat=false;signs();return}
+ var s=said;hear=0;said='';if(d.why){tell(d.why+'.',true);chat=false;if(d.no){App.set('talk.voice','');$('k-q').focus()}signs();return}
  if(s){silent=0;obey(s,typed)}else if(!talk.open&&++silent>2)chat=false; // nobody there; while an answer is on its way, being quiet is only waiting
  listen();signs()}
 function speak(s){hush1();if(!chat)return;if(!s){listen();signs();return}deaf();speaking=++turns;App.speak(s,tongue(),speaking);signs()}
@@ -538,11 +542,12 @@ W.addEventListener('scroll',function(){
  var y=W.pageYOffset||0;flag('far',y>8);if($('find').hidden&&Math.abs(y-lastY)>12){flag('away',y>lastY&&y>80);lastY=y}
  W.clearTimeout(resting);resting=W.setTimeout(mark,350)},{passive:true});
 function mark(){var e=doc&&top1();if(e&&e.b)App.seen((W.pageYOffset||0)<20?0:e.b[1])}
-W.addEventListener('resize',function(){var k=has('dock')||has('panel');hold(function(){});if(k&&has('dock')!==(pinned&&W.innerWidth>=900))panel(!has('dock'));if(ed)seen();else if(talk)see(talk.parts.length?talk.parts[Math.max(0,Math.min(talk.at,talk.parts.length-1))].e:P.querySelectorAll('.in')[0])});
+W.addEventListener('resize',function(){var k=has('dock')||has('panel');hold(function(){});var d=pinned&&W.innerWidth>=900;if(d!==has('dock')&&(k||d&&App.get('dock')))panel(d);if(ed)seen();else if(talk)see(talk.parts.length?talk.parts[Math.max(0,Math.min(talk.at,talk.parts.length-1))].e:P.querySelectorAll('.in')[0])});
 D.addEventListener('visibilitychange',function(){if(D.hidden){sync();mark()}});
 D.addEventListener('keydown',function(ev){
  var c=ev.ctrlKey||ev.metaKey,k=ev.key,f=true;held=ev.shiftKey;
  if(k==='Escape')f=goBack();
+ else if(c&&/^[zy]$/i.test(k)&&/^(INPUT|TEXTAREA)$/.test(ev.target.tagName)&&ev.target.type!=='range'&&!(ed&&ev.target===ed.t))f=false;
  else if(talk&&c&&/^[zyeb\/]$/.test(k))f=false;else if(c&&k==='k'){if(talk)$('k-q').focus();else begin(chosen()||picked1())}else if(talk&&chat&&c&&k==='m')mute(!muted);
  else if(ev.altKey&&k==='ArrowDown'&&doc&&doc.next)go(doc.next[0]);else if(ev.altKey&&k==='ArrowUp'&&doc&&doc.prev)go(doc.prev[0]);
  else if(ev.altKey&&(k==='ArrowLeft'||k==='ArrowRight')){hold(function(){wide=Math.max(20,Math.min(ALL,wide+(k==='ArrowLeft'?-4:4)))});keep()}
@@ -557,7 +562,7 @@ function goBack(){ // what Back closes first; false: nothing left to close here
 // ---- what Java has to say
 W.on=function(what,x){
  if(what==='opened')show(true);
- else if(what==='followed'){if(ed)leave();if(talk)moved();show(false)}
+ else if(what==='followed'){if(ed)leave();if(talk)moved();list=call('files');show(false);if(shown1()&&tab==='files')side()}
  else if(what==='talk')answer(x);else if(what==='ear')heard(x);else if(what==='spoke'){if(x.n===speaking){speaking=0;listen();signs()}}else if(what==='account')account(x);else if(what==='mark')marked();else if(what==='models')lists();else if(what==='voices'){mouths[x.lang]=x.all;mouth()}
  else if(what==='home')home();
  else if(what==='night')colours();
@@ -566,9 +571,9 @@ W.on=function(what,x){
   if(shown1()&&tab==='files')side()}
  else if(what==='found'){if(x.n===seeking&&found){found.l=found.l.concat(x.l);found.done=x.done;if(tab==='files'&&shown1())side()}}
  else if(what==='made'){if(x.slice(-1)==='/'){fold(x,true);for(x=dir1(x);x;x=dir1(x))fold(x,true)}else if(!has('dock'))panel(false)}
- else if(what==='renamed'){if(doc&&!ed)draw(call('page',false));else if(doc)bar()}
- else if(what==='deleted')say('Deleted '+x[1],[['Bring it back',function(){App.restore(x[0])}]],true);
- else if(what==='saved'){if(ed)sync();if(doc&&!ed)draw(call('page',false));else if(doc){doc.dirty=call('around').dirty;bar()}say('Saved')}
+ else if(what==='renamed'){if($('q').value)seek();if(doc&&!ed)draw(call('page',false));else if(doc)bar()}
+ else if(what==='deleted'){if($('q').value&&!x[2])seek();say(x[2]?x[1]+' could not be brought back: '+x[2]:'Deleted '+x[1],[['Bring it back',function(){leave();App.restore(x[0])}]],true)}
+ else if(what==='saved'){list=call('files');if(shown1()&&tab==='files')side();if(ed)sync();if(doc&&!ed)draw(call('page',false));else if(doc){doc.dirty=call('around').dirty;bar()}say('Saved')}
  else if(what==='conflict'){if(doc)ask('This file was changed by something else.',[['Keep mine',function(){leave();App.save(true)}],['Take the other',function(){ed=null;flag('open',false);App.reload()}],['Save mine as a copy',function(){leave();App.create(doc.name)}]])}
  else if(what==='copy'){if(doc)ask('This file cannot be written to. Your changes are kept inside Inkwell.',[['Save a copy',function(){leave();App.create(x)}]])}
  else if(what==='problem'){goal='';if(reading){reading=false;if(shown1()&&tab==='files')side()}say(x,null,true);if(!doc)home()}

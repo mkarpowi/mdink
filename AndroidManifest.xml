@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="io.github.mkarpowi.mdink" android:versionCode="17" android:versionName="0.4.1">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="io.github.mkarpowi.mdink" android:versionCode="18" android:versionName="0.4.2">
     <!-- Files only when they are picked or handed over. The rest is for Talk alone, and unused until the user signs in: the network to reach ChatGPT, the way
          back from the browser on this same device (127.0.0.1), and the microphone, which Android asks about when voice is switched on. -->
     <uses-permission android:name="android.permission.INTERNET"/>
@@ -12,7 +12,7 @@
         <intent><action android:name="android.intent.action.TTS_SERVICE"/></intent>
     </queries>
     <uses-sdk android:minSdkVersion="33" android:targetSdkVersion="36"/>
-    <application android:label="Inkwell" android:icon="@mipmap/icon" android:theme="@style/Page" android:allowBackup="false" android:hasCode="true" android:resizeableActivity="true"
+    <application android:label="Inkwell" android:icon="@mipmap/icon" android:theme="@style/Page" android:allowBackup="false" android:dataExtractionRules="@xml/rules" android:hasCode="true" android:resizeableActivity="true"
         android:enableOnBackInvokedCallback="true" android:supportsRtl="true">
         <meta-data android:name="android.webkit.WebView.MetricsOptOut" android:value="true"/>
         <meta-data android:name="android.webkit.WebView.EnableSafeBrowsing" android:value="false"/>

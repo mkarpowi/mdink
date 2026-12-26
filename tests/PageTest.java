@@ -49,7 +49,7 @@ public class PageTest {
                         case "file": out = core.id().isEmpty() ? "" : new String(Files.readAllBytes(Paths.get(core.id())), "UTF-8"); break;
                         case "fresh": { StringBuilder s = new StringBuilder(); Core c2 = core; String src = c2.source(0, -1); for (Markdown.Block k : Markdown.page(src, Markdown.Links.NONE).blocks) s.append(s.length() > 0 ? "\u0001" : "").append("<div class=\"" + k.kind + "\">" + k.html + "</div>"); out = s.toString(); break; }
                         case "write": Files.write(Paths.get(x[1].startsWith("/") ? x[1] : notes.resolve(x[1]).toString()), x[2].getBytes("UTF-8")); break;
-                        case "check": core.check(); break;
+                        case "check": CoreTest.look(core); break;
                         case "age": Files.setLastModifiedTime(notes.resolve(x[1]), java.nio.file.attribute.FileTime.fromMillis(System.currentTimeMillis() - (long) (Double.parseDouble(x[2]) * 86400000))); break;
                         case "is": out = "" + Files.exists(notes.resolve(x[1])); break;
                         case "stuck": disk.stuck = x[1].equals("1"); break;

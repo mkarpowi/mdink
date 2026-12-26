@@ -45,7 +45,13 @@ final class Voice {
                 .putExtra(RecognizerIntent.EXTRA_LANGUAGE, lang).putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true));
     }
 
-    void asked(boolean yes) { if (hearing != 0) { if (yes) listen(tongue, hearing); else heard(null, "Inkwell may not use the microphone. You can allow it in Android's settings"); } }
+    void asked(boolean yes) {
+        int n = hearing;
+        if (n == 0) return;
+        if (yes) { listen(tongue, n); return; }
+        hearing = 0;
+        out.event("ear", Json.of("n", n, "end", true, "no", true, "why", "Inkwell may not use the microphone. You can allow it in Android's settings"));  // no: it is not to be tried again by itself
+    }
 
     void deaf() { hearing = 0; if (ears != null) ears.cancel(); }
 

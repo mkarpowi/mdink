@@ -76,7 +76,7 @@ public final class Main extends Activity {
     private static Talk talk;
     private static Account account;
     private static Gpt gpt;
-    private static Executor away;  // for what goes over the network
+    private static Executor away, asks;  // for what goes over the network: signing in, and which models there are
     private static volatile Main now;
 
     private final Handler hand = new Handler(Looper.getMainLooper());
@@ -100,7 +100,7 @@ public final class Main extends Activity {
             talk = new Talk(core, OUT, gpt);
             if (core.get("talk.anew").matches("[0-9a-f]{32}")) gpt.fresh(core.get("talk.anew"));  // asked for in 0.2.2, and not done yet
             core.set("talk.anew", "");
-            away = Executors.newSingleThreadExecutor();
+            away = Executors.newSingleThreadExecutor(); asks = Executors.newSingleThreadExecutor();
             if (!account.ready()) for (String k : new String[]{"code", "with", "agent", "models"}) core.set("talk." + k, "");  // some are of older versions
         }
         voice = new Voice(this, OUT, core);
@@ -137,8 +137,9 @@ public final class Main extends Activity {
         Intent i = getIntent();
         boolean again = old != null || (i.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0;
         Uri u = given(i);
-        String last = core.get("last");
+        String last = core.get("last"), was = old == null ? "" : old.getString("document", "");
         if (!first && core.has() && (again || u == null)) tell("opened", "null");
+        else if (first && !was.isEmpty()) core.open(was, true);  // Android had closed Inkwell to make room: the same document again, also one from another app, which is not the last of the recent ones
         else if (u != null && (!again || last.isEmpty())) open(u, i.getFlags(), again);
         else if (!last.isEmpty()) core.open(last, true);
         else tell("home", "null");
@@ -148,6 +149,7 @@ public final class Main extends Activity {
     private static final Core.Out OUT = new Core.Out() {
         @Override public void event(String name, String json) { relay(name, json); }
         @Override public void moved(String old, String now) { Gpt g = gpt; if (g != null) g.moved(Talk.key(old), Talk.key(now)); }
+        @Override public void made(String id) { Gpt g = gpt; if (g != null) g.fresh(Talk.key(id)); }
     };
 
     // ---- the user's ChatGPT account
@@ -184,21 +186,29 @@ public final class Main extends Activity {
     }
 
     private void signOut() {
-        away.execute(new Runnable() { @Override public void run() {
+        new Thread("sign-out") { @Override public void run() {  // it waits for nothing else
             gpt.stop();
             boolean told = false;
-            try { told = account.leave(); } catch (IOException e) { trouble("sign-out: " + e); }
-            gpt.stop();  // also what was asked in the meantime
-            gpt.forget();
-            core.set("talk.models", "");
-            OUT.event("account", Json.of("in", false, "told", told));
-        } });
+            try {
+                told = account.leave(new Runnable() { @Override public void run() {
+                    gpt.stop();  // also what was asked in the meantime
+                    gpt.forget();
+                    core.set("talk.models", "");
+                    OUT.event("models", "null");
+                } });
+            } catch (IOException e) { trouble("sign-out: " + e); }
+            if (!account.ready()) OUT.event("account", Json.of("in", false, "told", told));  // or somebody has signed in again meanwhile
+        } }.start();
     }
 
     /** Which models there are for this account. */
     private static void names() {
-        if (account.ready()) away.execute(new Runnable() { @Override public void run() {
-            try { core.set("talk.models", gpt.models()); OUT.event("models", "null"); } catch (IOException | RuntimeException e) { /* then those that are known */ }
+        if (account.ready()) asks.execute(new Runnable() { @Override public void run() {
+            try {
+                core.set("talk.models", gpt.models());
+                if (!account.ready()) core.set("talk.models", "");  // signed out while the answer was on its way
+                OUT.event("models", "null");
+            } catch (IOException | RuntimeException e) { /* then those that are known */ }
         } });
     }
 
@@ -214,7 +224,7 @@ public final class Main extends Activity {
 
     private String health() {
         PackageInfo v = WebView.getCurrentWebViewPackage();
-        StringBuilder b = new StringBuilder("Inkwell 0.4.1 on Android " + Build.VERSION.RELEASE + ", " + Build.MODEL + ", WebView " + (v == null ? "none" : v.versionName) + "\n");
+        StringBuilder b = new StringBuilder("Inkwell 0.4.2 on Android " + Build.VERSION.RELEASE + ", " + Build.MODEL + ", WebView " + (v == null ? "none" : v.versionName) + "\n");
         synchronized (TROUBLE) { for (String t : TROUBLE) b.append("- ").append(t).append('\n'); }
         for (ApplicationExitInfo x : getSystemService(ActivityManager.class).getHistoricalProcessExitReasons(getPackageName(), 0, 5))
             if (x.getReason() == ApplicationExitInfo.REASON_ANR || x.getReason() == ApplicationExitInfo.REASON_CRASH || x.getReason() == ApplicationExitInfo.REASON_CRASH_NATIVE) b.append("- ").append(new java.util.Date(x.getTimestamp())).append(": ").append(x.getDescription()).append('\n');
@@ -272,6 +282,11 @@ public final class Main extends Activity {
         hand.removeCallbacks(look);
         leaving(new Runnable() { @Override public void run() { core.flush(); } });
         super.onPause();
+    }
+
+    @Override protected void onSaveInstanceState(Bundle b) {
+        super.onSaveInstanceState(b);
+        b.putString("document", core.id());
     }
 
     @Override protected void onDestroy() {
@@ -357,10 +372,10 @@ public final class Main extends Activity {
         @JavascriptInterface public void restore(String key) { core.restore(key); }
         @JavascriptInterface public void search(String words, int n) { core.search(words, n); }
         @JavascriptInterface public String source(int a, int z) { return core.source(a, z); }
-        @JavascriptInterface public String edit(int a, int z, String old, String text) { return core.edit(a, z, old, text); }
-        @JavascriptInterface public String insert(int after, String text) { return core.insert(after, text); }
-        @JavascriptInterface public String tick(int line) { return core.tick(line); }
-        @JavascriptInterface public String step(boolean back) { return core.step(back); }
+        @JavascriptInterface public String edit(int n, int a, int z, String old, String text) { return core.edit(n, a, z, old, text); }
+        @JavascriptInterface public String insert(int n, int after, String text) { return core.insert(n, after, text); }
+        @JavascriptInterface public String tick(int n, int line) { return core.tick(n, line); }
+        @JavascriptInterface public String step(int n, boolean back) { return core.step(n, back); }
         @JavascriptInterface public String get(String k) { return core.get(k); }
         @JavascriptInterface public void set(String k, String v) { core.set(k, v); core.flush(); }
         @JavascriptInterface public void seen(int line) { core.seen(line); }
@@ -596,8 +611,12 @@ public final class Main extends Activity {
 
         @Override public Core.Info rename(String id, String name) throws IOException {
             try {
+                String was = info(id).name;
                 Uri u = DocumentsContract.renameDocument(cr, Uri.parse(id), name);
-                return info(u == null ? id : u.toString());
+                Core.Info n = info(u == null ? id : u.toString());
+                if (n.name.equals(name) || !was.equalsIgnoreCase(name)) return n;
+                // only capitals were to change: the device's own storage finds "Idea.md" taken by idea.md itself, and makes it "Idea (1).md". Now the name is free
+                try { u = DocumentsContract.renameDocument(cr, Uri.parse(n.id), name); return info(u == null ? n.id : u.toString()); } catch (IOException | RuntimeException e) { return n; }
             } catch (IllegalArgumentException | IllegalStateException | UnsupportedOperationException e) { throw new IOException("Android does not allow another name here"); }
         }
 

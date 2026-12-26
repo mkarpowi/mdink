@@ -329,6 +329,11 @@ final class Talk {
             for (String[] e : edits) {
                 int[] f = place(base, e[0]);
                 if (f == null) { x.lost = e[0]; return x; }
+                if (!base.startsWith(e[0], f[0])) {  // copied loosely: the spaces before and after are the passage's own
+                    String lead = e[0].replaceAll("(?s)\\S.*", ""), trail = e[0].replaceAll("(?s).*\\S", "");
+                    if (!lead.isEmpty()) { int s = f[0]; while (s > 0 && (base.charAt(s - 1) == ' ' || base.charAt(s - 1) == '\t')) s--; if (e[1].startsWith(lead)) e[1] = base.substring(s, f[0]) + e[1].substring(lead.length()); f[0] = s; }
+                    if (!trail.isEmpty() && e[1].endsWith(trail)) e[1] = e[1].substring(0, e[1].length() - trail.length());
+                }
                 if (e[1].isEmpty() && (f[0] == 0 || base.startsWith("\n\n", f[0] - 2)) && base.startsWith("\n\n", f[1])) f[1] += 2;  // a paragraph goes, and leaves no hole
                 else if (e[1].isEmpty() && base.substring(f[1]).trim().isEmpty()) while (f[0] > 0 && base.charAt(f[0] - 1) == '\n') f[0]--;
                 else if (e[1].isEmpty() && (f[0] == 0 || base.charAt(f[0] - 1) == '\n') && base.charAt(f[1]) == '\n') f[1]++;  // nor does a line: it would cut a table in two

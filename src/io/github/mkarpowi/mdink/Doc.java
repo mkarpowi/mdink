@@ -36,9 +36,9 @@ final class Doc {
             s = new String(b, Charset.forName("windows-1250"));
         }
         lines = split(s);
-        int crlf = 0, lf = 0;
-        for (String l : lines) if (l.endsWith("\r\n")) crlf++; else if (l.endsWith("\n")) lf++;
-        if (crlf > lf) nl = "\r\n";
+        int crlf = 0, lf = 0, cr = 0;
+        for (String l : lines) if (l.endsWith("\r\n")) crlf++; else if (l.endsWith("\n")) lf++; else if (l.endsWith("\r")) cr++;
+        if (crlf > lf) nl = "\r\n"; if (cr > lf && cr > crlf) nl = "\r";
     }
 
     /** Lines with their endings; the last one has none, and may be empty. */
@@ -86,6 +86,9 @@ final class Doc {
     }
 
     private void change(int at, int gone, List<String> in) {
+        in = new ArrayList<>(in);
+        for (int i = 0; i < in.size(); i++) if (in.get(i).equals("\n") && (i > 0 ? in.get(i - 1) : at > 0 ? lines.get(at - 1) : "").endsWith("\r")) in.set(i, "\r");
+        while (at + gone < lines.size() && lines.get(at + gone).equals("\n") && (in.size() > 0 ? in.get(in.size() - 1) : at > 0 ? lines.get(at - 1) : "").endsWith("\r")) { in.add("\r"); gone++; }
         List<String> old = new ArrayList<>(lines.subList(at, at + gone));
         if (old.equals(in)) return;
         apply(at, gone, in);

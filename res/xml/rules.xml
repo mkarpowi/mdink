@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- allowBackup="false" does not cover a copy from one phone to the next. The keys to the user's ChatGPT plan and what was said to it stay on this one;
+     texts that were never saved to a file go along. -->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="file" path="mdink/chatgpt"/>
+        <exclude domain="file" path="mdink/talks"/>
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="file" path="mdink/chatgpt"/>
+        <exclude domain="file" path="mdink/talks"/>
+    </device-transfer>
+</data-extraction-rules>

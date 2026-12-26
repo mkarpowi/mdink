@@ -24,7 +24,7 @@ final class Gpt implements Talk.Mind {
     private final List<String[]> models = new ArrayList<>();  // slug, name, whether it can answer quickly, whether it can think longer
     private final List<String[]> open = new ArrayList<>();    // who, what: the talk that is open
     private String doc = "", with = "";
-    private int turn;
+    private int turn, era;  // era: whose models they are; it changes when somebody signs out
     private HttpURLConnection line;
 
     Gpt(Account account, File dir) { this.account = account; this.dir = dir; }
@@ -39,17 +39,21 @@ final class Gpt implements Talk.Mind {
     }
 
     private List<String[]> known() throws IOException {
-        synchronized (models) {
-            if (!models.isEmpty()) return new ArrayList<>(models);
-            Object l = Json.read(try1("/models")).get("models");
-            if (l instanceof List) for (Object o : (List<?>) l) {
-                Map<?, ?> m = (Map<?, ?>) o;
-                String levels = m.get("supported_reasoning_levels") instanceof List ? m.get("supported_reasoning_levels").toString() : "";
-                if ("list".equals(m.get("visibility")) && m.get("slug") instanceof String) models.add(new String[]{(String) m.get("slug"), String.valueOf(m.get("display_name")), levels.contains("effort=low") ? "low" : "", levels.contains("effort=high") ? "high" : ""});
-            }
-            if (models.isEmpty()) throw new IOException("ChatGPT has no model for this account");
-            return new ArrayList<>(models);
+        int mine;
+        synchronized (models) { if (!models.isEmpty()) return new ArrayList<>(models); mine = era; }
+        List<String[]> got = new ArrayList<>();  // without the lock: on a bad connection it can take minutes, and signing out must not wait for it
+        Object l = Json.read(try1("/models")).get("models");
+        if (l instanceof List) for (Object o : (List<?>) l) {
+            Map<?, ?> m = (Map<?, ?>) o;
+            String levels = m.get("supported_reasoning_levels") instanceof List ? m.get("supported_reasoning_levels").toString() : "";
+            if ("list".equals(m.get("visibility")) && m.get("slug") instanceof String) got.add(new String[]{(String) m.get("slug"), String.valueOf(m.get("display_name")), levels.contains("effort=low") ? "low" : "", levels.contains("effort=high") ? "high" : ""});
         }
+        if (got.isEmpty()) throw new IOException("ChatGPT has no model for this account");
+        synchronized (models) {
+            if (mine != era) throw new Account.Gone("You are signed out");
+            if (models.isEmpty()) models.addAll(got);
+        }
+        return got;
     }
 
     private String try1(String path) throws IOException {
@@ -58,10 +62,10 @@ final class Gpt implements Talk.Mind {
     }
 
     /** Another account may have other models, and has nothing to do with what was said to this one. */
-    void forget() { synchronized (models) { models.clear(); } synchronized (this) { open.clear(); doc = ""; File[] l = dir.listFiles(); if (l != null) for (File f : l) f.delete(); } }
+    void forget() { synchronized (models) { era++; models.clear(); } synchronized (this) { open.clear(); doc = ""; File[] l = dir.listFiles(); if (l != null) for (File f : l) f.delete(); } }
 
     /** The document has another address now; what was said about it stays with it. */
-    synchronized void moved(String old, String now) { if (old.equals(doc)) doc = now; new File(dir, old).renameTo(new File(dir, now)); }
+    synchronized void moved(String old, String now) { if (old.equals(doc)) doc = now; new File(dir, now).delete(); new File(dir, old).renameTo(new File(dir, now)); }
 
     @Override public synchronized void fresh(String doc) { if (doc.equals(this.doc)) open.clear(); new File(dir, doc).delete(); }
 

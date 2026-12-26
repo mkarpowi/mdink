@@ -100,7 +100,7 @@ final class Markdown {
                 while (s.hasNext()) {
                     Position z = s.position();
                     if (s.next('\\')) {
-                        if (s.next(close)) return made(s, a, z, display);
+                        if (s.next(close)) return display && !formula(s.getSource(a, z).getContent()) ? ParsedInline.none() : made(s, a, z, display);
                         s.next();
                     } else s.next();
                 }
@@ -140,6 +140,8 @@ final class Markdown {
         }
     }
 
+    private static boolean formula(String s) { return s.isEmpty() || Character.isWhitespace(s.charAt(0)) || Pattern.compile("\\\\[a-zA-Z]|[\\^=+<>{}]|(?<!\\\\)_").matcher(s).find(); }
+
     /** $$ or \[ at the start of a line, up to the line that closes it. */
     private static final class MathStart extends AbstractBlockParserFactory {
         private final Set<Integer> not;
@@ -149,6 +151,7 @@ final class Markdown {
             String line = state.getLine().getContent().toString(), rest = line.substring(state.getNextNonSpaceIndex());
             String close = rest.startsWith("$$") ? "$$" : rest.startsWith("\\[") ? "\\]" : null;
             if (close == null) return BlockStart.none();
+            if (close.equals("\\]") && !formula(rest.substring(2, rest.indexOf(close, 2) < 0 ? rest.length() : rest.indexOf(close, 2)))) return BlockStart.none();
             int number = state.getLine().getSourceSpan().getLineIndex();
             if (not.contains(number) || not.contains(-1)) return BlockStart.none();
             int at = rest.indexOf(close, 2);
@@ -234,10 +237,13 @@ final class Markdown {
     /** How many lines the header between --- and --- takes, or 0. */
     static int header(String[] lines) {
         if (lines.length < 2 || !lines[0].replace("\uFEFF", "").trim().equals("---")) return 0;
+        boolean key = false;
         for (int i = 1; i < lines.length && i < 200; i++) {
             String s = lines[i].trim();
-            if (s.equals("---") || s.equals("...")) return i > 1 ? i + 1 : 0;
-            if (i == 1 && !lines[1].matches("\\s*(#.*|[\\w.-][\\w .-]*:.*)")) return 0;  // a rule, not a header
+            if (s.equals("---") || s.equals("...")) return key ? i + 1 : 0;
+            if (i == 1 && s.isEmpty()) return 0;
+            if (lines[i].matches("[^\\s#:-][^:]*:(\\s.*)?")) key = true;
+            else if (!s.isEmpty() && !s.startsWith("#") && !(key && lines[i].matches("(\\s|- ).*"))) return 0;  // a rule, not a header
         }
         return 0;
     }
@@ -469,7 +475,7 @@ final class Markdown {
             String here = web || u.matches("(?i)[a-z][a-z0-9+.-]*:.*") ? null : links.picture(u);
             if (here != null) return "<img alt=\"" + escape(alt) + "\"" + (title == null || title.isEmpty() ? "" : " title=\"" + escape(title) + "\"") + " src=\"" + escape(here) + "\"" + more + ">";
             String name = alt.isEmpty() ? u.replaceAll("[?#].*", "").replaceAll(".*/", "") : alt;
-            return web ? "<a class=\"pic\" href=\"" + escape(u) + "\">" + escape(name) + "</a>" : "<span class=\"pic\">" + escape(name) + "</span>";
+            return web ? "<span class=\"pic\" role=\"link\" data-h=\"" + escape(u) + "\">" + escape(name) + "</span>" : "<span class=\"pic\">" + escape(name) + "</span>";
         }
 
         private String slug(String s) {

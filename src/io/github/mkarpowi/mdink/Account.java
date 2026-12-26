@@ -264,12 +264,13 @@ final class Account {
         try { post("/api/accounts/oauth/revoke", "token", refresh, "token_type_hint", "refresh_token", "client_id", client); return true; } catch (IOException e) { return false; }  // the user can do it there
     }
 
-    /** Signs out, here and at OpenAI. False: OpenAI could not be told. */
-    boolean leave() throws IOException {
+    /** Signs out, on this device at once and then at OpenAI, which may take a while. here: what is to be done in between. False: OpenAI could not be told. */
+    boolean leave(Runnable here) throws IOException {
         String r, c;
         IOException bad = null;
         cancel();
         synchronized (this) { r = get("refresh"); c = get("client"); try { out(); } catch (IOException e) { bad = e; } }
+        here.run();
         boolean told = r.isEmpty() || drop(r, c);
         if (bad != null) throw bad;
         return told;

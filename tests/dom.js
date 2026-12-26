@@ -4,14 +4,14 @@ function rpc(){var a=[].slice.call(arguments).map(function(x){return encodeURICo
 function un(s){return s.replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"').replace(/&amp;/g,'&')}
 function esc(s){return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;')}
 var VOID=/^(area|base|br|col|hr|img|input|link|meta|use|path|circle)$/;
-function Nd(type,tag){this.nodeType=type;this.tagName=tag?tag.toUpperCase():undefined;this.tag=tag;this.childNodes=[];this.parentNode=null;this.attr={};this.ons={};this.data='';this.st={};this.value='';this.selectionStart=this.selectionEnd=0;
+function Nd(type,tag){this.nodeType=type;this.tagName=tag?tag.toUpperCase():undefined;this.tag=tag;this.childNodes=[];this.parentNode=null;this.attr={};this.ons={};this.data='';this.st={};this.text1='';this.selectionStart=this.selectionEnd=0;
  var me=this;this.style=this.st;this.st.setProperty=function(k,v){me.st[k]=v}}
 function classWords(e){return (e.attr['class']||'').split(/\s+/).filter(function(x){return x})}
 Nd.prototype={
  setAttribute:function(k,v){this.attr[k]=String(v)},getAttribute:function(k){return k in this.attr?this.attr[k]:null},
  addEventListener:function(k,f,first){if(first===true)k='^'+k;(this.ons[k]=this.ons[k]||[]).push(f)},
  fire:function(k,ev){ev=ev||{};ev.type=k;ev.target=ev.target||this;ev.stopped=false;ev.preventDefault=function(){ev.stopped=true};ev.stopPropagation=function(){ev.end=true};var n=this,up=[],i;while(n){up.push(n);n=n.parentNode}for(i=up.length-1;i>=0&&!ev.end;i--)(up[i].ons['^'+k]||[]).slice().forEach(function(f){f(ev)});for(i=0;i<up.length&&!ev.end;i++)(up[i].ons[k]||[]).slice().forEach(function(f){f(ev)});return ev},
- getContext:function(){return{measureText:function(t){return{width:t.length*(parseFloat((/([\d.]+)px/.exec(this.font)||[0,16])[1]))*.45}}}},
+ getContext:function(){var ink='#000000';return{get fillStyle(){return ink},set fillStyle(c){var k={white:'#ffffff',lightblue:'#add8e6',navy:'#000080',purple:'#800080',transparent:'rgba(0, 0, 0, 0)'}[String(c).toLowerCase()];if(k||/^#[0-9a-f]{6}$/.test(c))ink=k||c},measureText:function(t){return{width:t.length*(parseFloat((/([\d.]+)px/.exec(this.font)||[0,16])[1]))*.45}}}},
  dispatchEvent:function(ev){this.fire(ev.type)},
  click:function(){this.fire('click')},cloneNode:function(){var n=new Nd(this.nodeType,this.tag),k;n.data=this.data;for(k in this.attr)n.attr[k]=this.attr[k];this.childNodes.forEach(function(c){n.appendChild(c.cloneNode())});return n},
  cut:function(){var p=this.parentNode;if(!p)return;p.childNodes.splice(p.childNodes.indexOf(this),1);this.parentNode=null;var n=ACTIVE;while(n&&n!==this)n=n.parentNode;if(n)ACTIVE=null},
@@ -25,13 +25,14 @@ Nd.prototype={
  all:function(f){this.childNodes.forEach(function(c){f(c);c.all(f)})},
  querySelectorAll:function(sel){var o=[],l=sel.split(',');this.all(function(c){if(c.nodeType===1&&l.some(function(s){return c.is(s)}))o.push(c)});return o},
  focus:function(){ACTIVE=this},select:function(){this.selectionStart=0;this.selectionEnd=this.value.length},setSelectionRange:function(a,b){this.selectionStart=a;this.selectionEnd=b},
- setRangeText:function(s,a,b,how){if(a===undefined){a=this.selectionStart;b=this.selectionEnd}this.value=this.value.slice(0,a)+s+this.value.slice(b);if(how==='end')this.selectionStart=this.selectionEnd=a+s.length;else this.selectionStart=this.selectionEnd=Math.min(this.selectionStart,this.value.length)},
+ setRangeText:function(s,a,b,how){if(a===undefined){a=this.selectionStart;b=this.selectionEnd}this.text1=this.value.slice(0,a)+s+this.value.slice(b);if(how==='end')this.selectionStart=this.selectionEnd=a+s.length;else this.selectionStart=this.selectionEnd=Math.min(this.selectionStart,this.value.length)},
  height:function(){var s=parseFloat(R0.st['--s'])||21,col=Math.max(5,Math.min((+R0.st['--w']||55),Math.floor((window.innerWidth-(document.body.classList.contains('dock')?330:0)-44)/(s*.42)))),n=0;this.textContent.split('\n\n').forEach(function(p){n+=Math.ceil((p.length+1)/col)});if(this.querySelectorAll('textarea').length)n=2;return (n+.6)*s*1.5},
  getBoundingClientRect:function(){var P=document.getElementById('p'),e=this,y=72-window.pageYOffset,i;if(e===P){var w=Math.min(window.innerWidth-(document.body.classList.contains('dock')?330:0),(+R0.st['--w'])*parseFloat(R0.st['--s'])*.42+44),l=(window.innerWidth-w)/2;return{left:l,right:l+w,top:y,bottom:y+P.tall()}}
   while(e&&e.parentNode!==P)e=e.parentNode;if(!e)return{top:0,bottom:40,left:0,right:0};for(i=0;i<P.childNodes.length;i++){if(P.childNodes[i]===e)return{top:y,bottom:y+e.height(),left:0,right:0};y+=P.childNodes[i].height()}},
  tall:function(){return this.childNodes.reduce(function(a,c){return a+c.height()},0)},
  scrollIntoView:function(){window.scrollBy(0,this.getBoundingClientRect().top)}};
 function prop(k,get,put){Object.defineProperty(Nd.prototype,k,{get:get,set:put,configurable:true})}
+prop('value',function(){return this.text1},function(v){v=String(v);if(v!==this.text1){this.text1=v;this.selectionStart=this.selectionEnd=v.length}}); // another text puts the caret at its end, as in a browser
 prop('children',function(){return this.childNodes.filter(function(c){return c.nodeType===1})});prop('firstChild',function(){return this.childNodes[0]||null});prop('length',function(){return this.data.length});
 prop('nextSibling',function(){var p=this.parentNode;return p&&p.childNodes[p.childNodes.indexOf(this)+1]||null});
 prop('lastChild',function(){return this.childNodes[this.childNodes.length-1]||null});prop('previousSibling',function(){var p=this.parentNode;return p&&p.childNodes[p.childNodes.indexOf(this)-1]||null});
