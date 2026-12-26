@@ -60,6 +60,9 @@ final class Gpt implements Talk.Mind {
     /** Another account may have other models, and has nothing to do with what was said to this one. */
     void forget() { synchronized (models) { models.clear(); } synchronized (this) { open.clear(); doc = ""; File[] l = dir.listFiles(); if (l != null) for (File f : l) f.delete(); } }
 
+    /** The document has another address now; what was said about it stays with it. */
+    synchronized void moved(String old, String now) { if (old.equals(doc)) doc = now; new File(dir, old).renameTo(new File(dir, now)); }
+
     @Override public synchronized void fresh(String doc) { if (doc.equals(this.doc)) open.clear(); new File(dir, doc).delete(); }
 
     @Override public void stop() { HttpURLConnection c; synchronized (this) { turn++; c = line; line = null; } if (c != null) c.disconnect(); }

@@ -451,7 +451,7 @@ final class Markdown {
         private String code(String s, String info) {
             String lang = info == null ? "" : info.trim().toLowerCase(Locale.ROOT).replaceFirst("^\\{?\\.?([a-z0-9+#-]*)[\\s\\S]*$", "$1");
             if (lang.equals("math") || lang.equals("latex-math")) return math(s.trim(), true, "div");
-            page.code |= !lang.isEmpty();
+            page.code |= !lang.isEmpty() && !lang.equals("mermaid");
             return "<pre" + (lang.isEmpty() ? "" : " data-lang=\"" + lang + "\"") + "><code>" + escape(s.replaceFirst("\n$", "")) + "</code></pre>";
         }
 

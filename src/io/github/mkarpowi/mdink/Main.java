@@ -145,7 +145,10 @@ public final class Main extends Activity {
         if (!first && !core.get("folder").isEmpty()) tell("files", "null");
     }
 
-    private static final Core.Out OUT = new Core.Out() { @Override public void event(String name, String json) { relay(name, json); } };
+    private static final Core.Out OUT = new Core.Out() {
+        @Override public void event(String name, String json) { relay(name, json); }
+        @Override public void moved(String old, String now) { Gpt g = gpt; if (g != null) g.moved(Talk.key(old), Talk.key(now)); }
+    };
 
     // ---- the user's ChatGPT account
 
@@ -211,7 +214,7 @@ public final class Main extends Activity {
 
     private String health() {
         PackageInfo v = WebView.getCurrentWebViewPackage();
-        StringBuilder b = new StringBuilder("Inkwell 0.2.3 on Android " + Build.VERSION.RELEASE + ", " + Build.MODEL + ", WebView " + (v == null ? "none" : v.versionName) + "\n");
+        StringBuilder b = new StringBuilder("Inkwell 0.4.1 on Android " + Build.VERSION.RELEASE + ", " + Build.MODEL + ", WebView " + (v == null ? "none" : v.versionName) + "\n");
         synchronized (TROUBLE) { for (String t : TROUBLE) b.append("- ").append(t).append('\n'); }
         for (ApplicationExitInfo x : getSystemService(ActivityManager.class).getHistoricalProcessExitReasons(getPackageName(), 0, 5))
             if (x.getReason() == ApplicationExitInfo.REASON_ANR || x.getReason() == ApplicationExitInfo.REASON_CRASH || x.getReason() == ApplicationExitInfo.REASON_CRASH_NATIVE) b.append("- ").append(new java.util.Date(x.getTimestamp())).append(": ").append(x.getDescription()).append('\n');
@@ -348,6 +351,11 @@ public final class Main extends Activity {
         @JavascriptInterface public int tall() { return getResources().getConfiguration().screenHeightDp; }
         @JavascriptInterface public String recent() { return core.recent(); }
         @JavascriptInterface public String files() { return core.files(); }
+        @JavascriptInterface public void make(String in, String name, boolean dir) { core.make(in, name, dir); }
+        @JavascriptInterface public void rename(String id, String name) { core.rename(id, name); }
+        @JavascriptInterface public void remove(String id) { core.remove(id); }
+        @JavascriptInterface public void restore(String key) { core.restore(key); }
+        @JavascriptInterface public void search(String words, int n) { core.search(words, n); }
         @JavascriptInterface public String source(int a, int z) { return core.source(a, z); }
         @JavascriptInterface public String edit(int a, int z, String old, String text) { return core.edit(a, z, old, text); }
         @JavascriptInterface public String insert(int after, String text) { return core.insert(after, text); }
@@ -577,6 +585,28 @@ public final class Main extends Activity {
             return false;
         }
 
+        @Override public Core.Info make(String folder, String in, String name, boolean dir) throws IOException {
+            Uri tree = Uri.parse(folder), up = in.isEmpty() ? DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree)) : Uri.parse(in);
+            try {
+                Uri u = DocumentsContract.createDocument(cr, up, dir ? DocumentsContract.Document.MIME_TYPE_DIR : "text/markdown", name);
+                if (u == null) throw new IOException("this folder does not take new files");
+                return info(u.toString());
+            } catch (IllegalArgumentException | IllegalStateException | UnsupportedOperationException e) { throw new IOException("this folder does not take new files"); }
+        }
+
+        @Override public Core.Info rename(String id, String name) throws IOException {
+            try {
+                Uri u = DocumentsContract.renameDocument(cr, Uri.parse(id), name);
+                return info(u == null ? id : u.toString());
+            } catch (IllegalArgumentException | IllegalStateException | UnsupportedOperationException e) { throw new IOException("Android does not allow another name here"); }
+        }
+
+        @Override public void delete(String id) throws IOException {
+            try {
+                if (!DocumentsContract.deleteDocument(cr, Uri.parse(id))) throw new IOException("Android refused");
+            } catch (IllegalArgumentException | IllegalStateException | UnsupportedOperationException e) { throw new IOException("Android does not allow it here"); }
+        }
+
         @Override public List<Core.Info> walk(String folder) throws IOException {
             Uri tree = Uri.parse(folder);
             List<Core.Info> out = new ArrayList<>();
@@ -590,7 +620,10 @@ public final class Main extends Activity {
                     while (c.moveToNext()) {
                         String id = c.getString(0), name = c.getString(1);
                         if (name == null || name.startsWith(".") || name.equals("node_modules")) continue;
-                        if (DocumentsContract.Document.MIME_TYPE_DIR.equals(c.getString(2))) todo.add(new String[]{id, d[1] + name + "/"});
+                        if (DocumentsContract.Document.MIME_TYPE_DIR.equals(c.getString(2))) {
+                            todo.add(new String[]{id, d[1] + name + "/"});
+                            out.add(new Core.Info(DocumentsContract.buildDocumentUriUsingTree(tree, id).toString(), name, d[1] + name + "/", 0, 0, true));
+                        }
                         else out.add(new Core.Info(DocumentsContract.buildDocumentUriUsingTree(tree, id).toString(), name, d[1] + name, c.getLong(3), c.getLong(4), (c.getLong(5) & DocumentsContract.Document.FLAG_SUPPORTS_WRITE) != 0));
                     }
                 } catch (IllegalArgumentException e) { if (d[1].isEmpty()) throw new FileNotFoundException(); }

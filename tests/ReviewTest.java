@@ -19,6 +19,9 @@ public class ReviewTest {
         static String name(String id) { String s = id.replace("%2F", "/"); return s.substring(s.lastIndexOf('/') + 1); }
         @Override public Core.Info info(String id) throws IOException { return new Core.Info(id, name(id), null, time.getOrDefault(id, 0L), b(id).length, true); }
         @Override public boolean lasting(String id) { return true; }
+        @Override public Core.Info make(String folder, String in, String name, boolean dir) throws IOException { throw new IOException("no"); }
+        @Override public Core.Info rename(String id, String name) throws IOException { throw new IOException("no"); }
+        @Override public void delete(String id) throws IOException { throw new IOException("no"); }
         @Override public byte[] read(String id, int limit) throws IOException { if (failReads > 0) { failReads--; throw new IOException("busy"); } byte[] b = b(id); return limit > 0 && b.length > limit ? Arrays.copyOf(b, limit) : b; }
         @Override public void write(String id, byte[] b) { put(id, new String(b, StandardCharsets.UTF_8)); Runnable r = during; during = null; if (r != null) r.run(); }
         @Override public List<Core.Info> walk(String folder) throws IOException {

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="io.github.mkarpowi.mdink" android:versionCode="14" android:versionName="0.2.3">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="io.github.mkarpowi.mdink" android:versionCode="17" android:versionName="0.4.1">
     <!-- Files only when they are picked or handed over. The rest is for Talk alone, and unused until the user signs in: the network to reach ChatGPT, the way
          back from the browser on this same device (127.0.0.1), and the microphone, which Android asks about when voice is switched on. -->
     <uses-permission android:name="android.permission.INTERNET"/>

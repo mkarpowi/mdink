@@ -9,8 +9,9 @@ function Nd(type,tag){this.nodeType=type;this.tagName=tag?tag.toUpperCase():unde
 function classWords(e){return (e.attr['class']||'').split(/\s+/).filter(function(x){return x})}
 Nd.prototype={
  setAttribute:function(k,v){this.attr[k]=String(v)},getAttribute:function(k){return k in this.attr?this.attr[k]:null},
- addEventListener:function(k,f){(this.ons[k]=this.ons[k]||[]).push(f)},
- fire:function(k,ev){ev=ev||{};ev.type=k;ev.target=ev.target||this;ev.stopped=false;ev.preventDefault=function(){ev.stopped=true};ev.stopPropagation=function(){ev.end=true};var n=this;while(n){(n.ons[k]||[]).slice().forEach(function(f){f(ev)});if(ev.end)break;n=n.parentNode}return ev},
+ addEventListener:function(k,f,first){if(first===true)k='^'+k;(this.ons[k]=this.ons[k]||[]).push(f)},
+ fire:function(k,ev){ev=ev||{};ev.type=k;ev.target=ev.target||this;ev.stopped=false;ev.preventDefault=function(){ev.stopped=true};ev.stopPropagation=function(){ev.end=true};var n=this,up=[],i;while(n){up.push(n);n=n.parentNode}for(i=up.length-1;i>=0&&!ev.end;i--)(up[i].ons['^'+k]||[]).slice().forEach(function(f){f(ev)});for(i=0;i<up.length&&!ev.end;i++)(up[i].ons[k]||[]).slice().forEach(function(f){f(ev)});return ev},
+ getContext:function(){return{measureText:function(t){return{width:t.length*(parseFloat((/([\d.]+)px/.exec(this.font)||[0,16])[1]))*.45}}}},
  dispatchEvent:function(ev){this.fire(ev.type)},
  click:function(){this.fire('click')},cloneNode:function(){var n=new Nd(this.nodeType,this.tag),k;n.data=this.data;for(k in this.attr)n.attr[k]=this.attr[k];this.childNodes.forEach(function(c){n.appendChild(c.cloneNode())});return n},
  cut:function(){var p=this.parentNode;if(!p)return;p.childNodes.splice(p.childNodes.indexOf(this),1);this.parentNode=null;var n=ACTIVE;while(n&&n!==this)n=n.parentNode;if(n)ACTIVE=null},
@@ -74,6 +75,7 @@ function Event(t){this.type=t}
 var LOADED=[];
 function tick(){var i,t;for(i=0;i<6;i++){t=TIMERS;TIMERS=[];t.forEach(function(x){x.f()});t=SCRIPTS;SCRIPTS=[];t.forEach(function(s){if(LOADED.indexOf(s.src)>=0)throw new Error('loaded twice: '+s.src);LOADED.push(s.src);
  if(/katex/.test(s.src))window.katex={renderToString:function(x,o){if(/\\bad/.test(x))throw new Error('bad');return '<span class="katex'+(o.displayMode?' wide':'')+'"><span class="katex-mathml">'+esc(x)+'</span><span class="katex-html">['+esc(x)+']</span></span>'}};
+ if(/diagram/.test(s.src))LOAD(scriptArgs[3]+'/assets/diagram.js');
  if(/highlight/.test(s.src))window.hljs={getLanguage:function(l){return l==='python'},highlight:function(x){return{value:'<span class="hljs-keyword">'+esc(x)+'</span>'}}};s.onload()});pump()}}
 function pump(){var l=rpc('events');if(l)l.split('\n').forEach(function(x){var i=x.indexOf('\t');window.on(x.slice(0,i),JSON.parse(x.slice(i+1)))})}
 var App={};rpc('names').split(' ').forEach(function(n){App[n]=function(){var r=rpc.apply(null,['call',n].concat([].slice.call(arguments)));if(r.slice(0,2)==='!!')throw new Error('App.'+n+': '+r);return r.charAt(0)==='='?r.slice(1):r==='true'}});
@@ -93,5 +95,5 @@ function same(name){ // piece by piece: long pages at once are too much for muto
  if(c.length!==f.length){ok(name+': as many pieces as in the file',false,[c.length,f.length]);return false}
  for(i=0;i<f.length;i++){a=c[i].outerHTML;b=f[i];if(a!==b&&(a=norm(a))!==(b=norm(b))){ok(name+': the page is what the file says',false,{page:a,file:b});return false}}
  ok(name+': the page is what the file says',true);return true}
-function norm(h){var d=new Nd(1,'div');parse(d,h);d.querySelectorAll('.tx,pre[data-lang]').forEach(function(e){var m=e.querySelectorAll('.katex-mathml');e.textContent=m.length?m[0].textContent:e.textContent;e.classList.remove('k')});return d.innerHTML.replace(/ class="[a-z]"/g,'').replace(/data-l="\d+"/g,'')}
+function norm(h){var d=new Nd(1,'div');parse(d,h);d.querySelectorAll('.dg,.why').forEach(function(e){e.parentNode.removeChild(e)});d.querySelectorAll('pre').forEach(function(e){e.classList.remove('drawn');e.classList.remove('box')});d.querySelectorAll('.tx,pre[data-lang]').forEach(function(e){var m=e.querySelectorAll('.katex-mathml');e.textContent=m.length?m[0].textContent:e.textContent;e.classList.remove('k')});return d.innerHTML.replace(/ class="[a-z]"/g,'').replace(/data-l="\d+"/g,'')}
 

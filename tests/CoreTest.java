@@ -19,9 +19,13 @@ public class CoreTest {
         @Override public void write(String id, byte[] b) throws IOException { if (fail) { Files.write(Paths.get(id), Arrays.copyOf(b, b.length / 2)); throw new IOException("no space left"); } if (!silent) Files.write(Paths.get(id), b); }
         @Override public List<Core.Info> walk(String folder) throws IOException {
             List<Core.Info> l = new ArrayList<>(); Path r = Paths.get(folder);
-            try (java.util.stream.Stream<Path> s = Files.walk(r)) { for (Path p : (Iterable<Path>) s::iterator) if (Files.isRegularFile(p)) l.add(new Core.Info(p.toString(), p.getFileName().toString(), r.relativize(p).toString(), Files.getLastModifiedTime(p).toMillis(), Files.size(p), !readOnly)); }
+            try (java.util.stream.Stream<Path> s = Files.walk(r)) { for (Path p : (Iterable<Path>) s::iterator) if (Files.isDirectory(p)) { if (!p.equals(r)) l.add(new Core.Info(p.toString(), p.getFileName().toString(), r.relativize(p) + "/", 0, 0, true)); } else l.add(new Core.Info(p.toString(), p.getFileName().toString(), r.relativize(p).toString(), Files.getLastModifiedTime(p).toMillis(), Files.size(p), !readOnly)); }
             Collections.shuffle(l, new Random(3)); return l;
         }
+        boolean stuck;
+        @Override public Core.Info make(String folder, String in, String name, boolean dir) throws IOException { if (stuck) throw new IOException("this folder does not take new files"); Path p = Paths.get(in.isEmpty() ? folder : in).resolve(name); if (dir) Files.createDirectory(p); else Files.createFile(p); return info(p.toString()); }
+        @Override public Core.Info rename(String id, String name) throws IOException { if (stuck) throw new IOException("Android does not allow another name here"); Path p = Paths.get(id), q = p.resolveSibling(name); if (Files.exists(q)) throw new IOException("exists"); Files.move(p, q); return info(q.toString()); }
+        @Override public void delete(String id) throws IOException { if (stuck) throw new IOException("Android refused"); Files.delete(Paths.get(id)); }
     }
 
     /** Not put off because the last look took long on a busy machine. */

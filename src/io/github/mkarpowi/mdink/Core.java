@@ -18,8 +18,12 @@ final class Core {
         void write(String id, byte[] b) throws IOException;
         /** Can it still be opened tomorrow? */
         boolean lasting(String id);
-        /** Every file in a folder and in the folders inside it. */
+        /** Every file in a folder and in the folders inside it; the folders too, with a / at the end of their path. */
         List<Info> walk(String folder) throws IOException;
+        /** A new file or folder. In: the address of the folder it goes to, or nothing for the open folder itself. It may get another name than asked for. */
+        Info make(String folder, String in, String name, boolean dir) throws IOException;
+        Info rename(String id, String name) throws IOException;
+        void delete(String id) throws IOException;
     }
 
     static final class Info {
@@ -30,7 +34,11 @@ final class Core {
     }
 
     /** Hears what happened, on any thread. */
-    interface Out { void event(String name, String json); }
+    interface Out {
+        void event(String name, String json);
+        /** A document has another address from now on. */
+        default void moved(String old, String now) { }
+    }
 
     static final int LIMIT = 16 << 20;
     private static final String LOST = "unsaved:";
@@ -47,14 +55,14 @@ final class Core {
     private final Set<String> sent = new HashSet<>();
 
     // the folder
-    private List<Info> notes = new ArrayList<>();
+    private List<Info> notes = new ArrayList<>(), dirs = new ArrayList<>();
     private final Map<String, Info> byPath = new HashMap<>();
     private final Map<String, String> titles = new HashMap<>();
     private int walks;
 
     Core(File dir, Disk disk, Out out, Executor io, Executor slow) {
         this.dir = dir; this.disk = disk; this.out = out; this.io = io; this.slow = slow;
-        for (String d : new String[]{"unsaved", "before"}) new File(dir, d).mkdirs();
+        for (String d : new String[]{"unsaved", "before", "deleted"}) new File(dir, d).mkdirs();
         try (Reader r = new InputStreamReader(new FileInputStream(new File(dir, "state")), StandardCharsets.UTF_8)) { kept.load(r); } catch (IOException | IllegalArgumentException e) { /* the first time */ }
     }
 
@@ -528,20 +536,20 @@ final class Core {
         synchronized (this) {
             walk = ++walks;
             first = byPath.isEmpty() || !get("folder").equals(id);
-            if (!get("folder").equals(id)) { notes = new ArrayList<>(); byPath.clear(); if (at != null) at = at(at, null); }
+            if (!get("folder").equals(id)) { notes = new ArrayList<>(); dirs = new ArrayList<>(); byPath.clear(); if (at != null) at = at(at, null); }
             set("folder", id); set("folder.name", name);
         }
         slow.execute(new Runnable() { @Override public void run() {
             try {
                 load();
                 boolean same;
-                List<Info> all = disk.walk(id), md = new ArrayList<>();
-                for (Info i : all) if (i.name.matches("(?i).*\\.(md|markdown|mdown|mkd)")) md.add(i);
-                Collections.sort(md, ORDER);
+                List<Info> all = disk.walk(id), md = new ArrayList<>(), in = new ArrayList<>();
+                for (Info i : all) if (i.path.endsWith("/")) in.add(i); else if (i.name.matches(NOTE)) md.add(i);
+                Collections.sort(md, ORDER); Collections.sort(in, ORDER);
                 synchronized (Core.this) {
                     if (walk != walks) return;
                     same = same(notes, md) && all.size() == byPath.size();
-                    notes = md; byPath.clear();
+                    notes = md; dirs = in; byPath.clear();
                     for (Info i : all) byPath.put(i.path, i);
                 }
                 if (!same || first) { adopt(); out.event("files", "null"); }
@@ -605,12 +613,241 @@ final class Core {
         put(new File(dir, "titles"), b.toString().getBytes(StandardCharsets.UTF_8));
     }
 
-    /** The folder's name, and for every note its address, path and title. */
+    /** The folder's name, the paths of the folders in it, and for every note its address, path, title and when it was changed. */
     synchronized String files() {
         List<Json.Raw> l = new ArrayList<>();
-        for (Info i : notes) l.add(Json.raw(Json.list(Arrays.asList(i.id, i.path, label(i)))));
-        return Json.of("name", get("folder.name"), "files", Json.raw(Json.list(l)));
+        List<String> d = new ArrayList<>();
+        for (Info i : notes) l.add(Json.raw(Json.list(Arrays.asList(i.id, i.path, label(i), i.modified))));
+        Set<String> full = new HashSet<>(), noted = new HashSet<>();
+        for (String p : byPath.keySet()) if (!p.endsWith("/")) for (String u = up(p); !u.isEmpty() && full.add(u); ) u = up(u);
+        for (Info i : notes) for (String u = up(i.path); !u.isEmpty() && noted.add(u); ) u = up(u);
+        for (Info i : dirs) if (noted.contains(i.path) || !full.contains(i.path)) d.add(i.path);  // one with only pictures in it is of no use here
+        return Json.of("name", get("folder.name"), "files", Json.raw(Json.list(l)), "dirs", Json.raw(Json.list(d)));
     }
+
+    // ---- making, renaming and deleting, one after the other with saving
+
+    private static final String NOTE = "(?i).*\\.(md|markdown|mdown|mkd)";
+
+    /** What a file can be called everywhere. */
+    static String clean(String s) {
+        s = s.replaceAll("[\\\\/:*?\"<>|\\p{Cntrl}]+", " ").replaceAll("\\s+", " ").trim().replaceAll("^\\.+|[. ]+$", "").trim();
+        return s.length() > 120 ? s.substring(0, 120).trim() : s;
+    }
+
+    private static String up(String path) { return path.substring(0, path.lastIndexOf('/', path.length() - 2) + 1); }
+
+    private boolean taken(String path, String but) {
+        for (String p : byPath.keySet()) if ((p.endsWith("/") ? p.substring(0, p.length() - 1) : p).equalsIgnoreCase(path) && !p.equals(but)) return true;
+        return false;
+    }
+
+    private Info known(String id) { for (Info i : notes) if (i.id.equals(id)) return i; return null; }
+
+    private void put(Info i) {
+        List<Info> l = new ArrayList<>(i.path.endsWith("/") ? dirs : notes);
+        l.add(i); Collections.sort(l, ORDER);
+        if (i.path.endsWith("/")) dirs = l; else notes = l;
+        byPath.put(i.path, i);
+    }
+
+    private void take(Info i) { notes = new ArrayList<>(notes); notes.remove(i); byPath.remove(i.path); }
+
+    /** The list is right at once; then the folder is read again, in case something else happened in it. */
+    private void again() { out.event("files", "null"); String f = get("folder"); if (!f.isEmpty()) folder(f, get("folder.name")); }
+
+    /** A new note, or a new folder, in the folder with this path; nothing means the open folder itself. */
+    void make(final String in, final String wish, final boolean dir) {
+        io.execute(new Runnable() { @Override public void run() {
+            try {
+                String tree, name = clean(wish), to = "";
+                synchronized (Core.this) {
+                    tree = get("folder");
+                    if (!in.isEmpty()) { Info d = byPath.get(in); if (d == null) throw new FileNotFoundException(); to = d.id; }
+                    if (!dir) name = name.replaceFirst("(?i)\\.(md|markdown|mdown|mkd)$", "");
+                    if (name.isEmpty()) { String n = dir ? "New folder" : "Untitled"; name = n; for (int k = 2; taken(in + name + (dir ? "" : ".md"), ""); k++) name = n + " " + k; }
+                    if (!dir) name += ".md";
+                    if (taken(in + name, "")) { out.event("problem", Json.quote("“" + name + "” is there already")); return; }
+                }
+                Info n = disk.make(tree, to, name, dir);
+                n = at(n, in + n.name + (dir ? "/" : ""));
+                synchronized (Core.this) { if (!get("folder").equals(tree)) return; put(n); }
+                if (!dir) show(n, disk.read(n.id, 0), false);
+                out.event("made", Json.quote(n.path));
+                again();
+            } catch (IOException | RuntimeException e) { out.event("problem", Json.quote("It could not be made here: " + why(e))); }
+        } });
+    }
+
+    /** Another name for a note, in the same folder. What is remembered about it goes along. */
+    void rename(final String id, final String wish) {
+        io.execute(new Runnable() { @Override public void run() {
+            try {
+                Info i;
+                String name = clean(wish), path, title;
+                synchronized (Core.this) {
+                    i = known(id);
+                    if (i == null) throw new FileNotFoundException();
+                    if (name.isEmpty()) return;
+                    if (!name.matches(NOTE)) name += i.name.substring(i.name.lastIndexOf('.'));
+                    path = up(i.path);
+                    if (name.equals(i.name)) return;
+                    if (taken(path + name, i.path)) { out.event("problem", Json.quote("“" + name + "” is there already")); return; }
+                    title = titles.get(i.id + "\t" + i.modified);
+                }
+                Info n = disk.rename(id, name);
+                n = at(n, path + n.name);
+                List<String> old = new ArrayList<>(Collections.singletonList(id));
+                synchronized (Core.this) {
+                    take(i); put(n);
+                    if (title != null) titles.put(n.id + "\t" + n.modified, title);
+                    if (at != null && i.path.equals(at.path)) { if (!at.id.equals(id)) old.add(at.id); at = n; }  // it may have been opened alone, by another address
+                    for (String o : old) if (!o.equals(n.id)) carry(o, n);
+                }
+                for (String o : old) if (!o.equals(n.id)) out.moved(o, n.id);
+                out.event("renamed", Json.quote(n.name));
+                again(); flush();
+            } catch (IOException | RuntimeException e) { out.event("problem", Json.quote("It could not be renamed: " + why(e))); }
+        } });
+    }
+
+    /** The place where one was reading, the recent files, the text that is not saved yet and the version before. */
+    private void carry(String old, Info n) throws IOException {
+        String place = get("at." + hash(old));
+        if (!place.isEmpty()) { set("at." + hash(n.id), place); set("at." + hash(old), ""); }
+        StringBuilder b = new StringBuilder();
+        for (String r : get("recent").split("\n")) {
+            String[] f = r.split("\t", -1);
+            if (f.length == 3) b.append(b.length() > 0 ? "\n" : "").append(f[0].equals(old) ? n.id + "\t" + flat(n.name) + "\t" + f[2] : r);
+        }
+        set("recent", b.toString());
+        if (get("last").equals(old)) set("last", n.id);
+        File u = unsaved(old), v = unsaved(n.id);
+        if (u.exists()) {
+            put(new File(v.getPath() + ".name"), (flat(n.name) + "\n" + n.id).getBytes(StandardCharsets.UTF_8));
+            new File(u.getPath() + ".base").renameTo(new File(v.getPath() + ".base"));
+            if (!u.renameTo(v)) throw new IOException("the unsaved text could not be moved");
+            drop(u);
+        }
+        for (String s : new String[]{"", ".mine"}) new File(dir, "before/" + hash(old) + s).renameTo(new File(dir, "before/" + hash(n.id) + s));
+    }
+
+    /** Deletes a note, but only once a copy is inside the app, from where it can be brought back. */
+    void remove(final String id) {
+        io.execute(new Runnable() { @Override public void run() {
+            try {
+                Info i;
+                byte[] b, mine = null;
+                boolean open;
+                synchronized (Core.this) {
+                    i = known(id);
+                    if (i == null) throw new FileNotFoundException();
+                    open = at != null && i.path.equals(at.path);
+                    if (open && dirty) mine = doc.bytes();
+                }
+                if (mine == null) mine = take(unsaved(id));
+                b = mine != null ? mine : disk.read(id, 0);
+                String key = "" + System.currentTimeMillis();
+                File f = new File(dir, "deleted/" + key);
+                put(new File(f.getPath() + ".name"), i.path.getBytes(StandardCharsets.UTF_8));
+                put(f, b);
+                disk.delete(id);
+                synchronized (Core.this) {
+                    take(i); forget(id); drop(unsaved(id));
+                    if (open) { forget(at.id); drop(unsaved(at.id)); close(); }
+                }
+                String[] all = new File(dir, "deleted").list();
+                if (all != null) { Arrays.sort(all); for (int k = 0; k < all.length - 40; k++) new File(dir, "deleted/" + all[k]).delete(); }  // the last twenty
+                if (open) out.event("home", "null");
+                out.event("deleted", Json.list(Arrays.asList(key, i.name)));
+                again(); flush();
+            } catch (IOException | RuntimeException e) { out.event("problem", Json.quote("It was not deleted: " + why(e))); }
+        } });
+    }
+
+    /** Brings a deleted note back to where it was, or to the open folder if its own is gone. */
+    void restore(final String key) {
+        io.execute(new Runnable() { @Override public void run() {
+            try {
+                File f = new File(dir, "deleted/" + key.replaceAll("[^0-9]", ""));
+                byte[] b = take(f), p = take(new File(f.getPath() + ".name"));
+                if (b == null || p == null) throw new FileNotFoundException();
+                String path = new String(p, StandardCharsets.UTF_8), in = up(path), tree, to;
+                synchronized (Core.this) { tree = get("folder"); if (!byPath.containsKey(in)) in = ""; to = in.isEmpty() ? "" : byPath.get(in).id; }
+                Info n = disk.make(tree, to, path.substring(path.lastIndexOf('/') + 1), false);
+                disk.write(n.id, b);
+                if (!Arrays.equals(disk.read(n.id, 0), b)) throw new IOException("the file does not read back as it was written");
+                Info now = disk.info(n.id);
+                synchronized (Core.this) { put(at(now, in + now.name)); }
+                f.delete(); new File(f.getPath() + ".name").delete();
+                show(at(now, in + now.name), b, false);
+                again();
+            } catch (IOException | RuntimeException e) { out.event("problem", Json.quote("It could not be brought back: " + why(e))); }
+        } });
+    }
+
+    // ---- words in the notes
+
+    private volatile int looking;
+    private final LinkedHashMap<String, String> texts = new LinkedHashMap<>(64, .75f, true);  // read lately, so that the next letter finds at once
+    private long held;
+
+    /** Notes whose text has these words, as they are found: address, path, title, the place, and what to look for there. An empty search only ends the one before. */
+    void search(final String words, final int n) {
+        looking = n;
+        final String[] w = words.trim().toLowerCase(Locale.ROOT).split("\\s+");
+        if (w[0].isEmpty()) return;
+        slow.execute(new Runnable() { @Override public void run() {
+            List<Info> all;
+            synchronized (Core.this) { all = notes; }
+            List<Json.Raw> l = new ArrayList<>();
+            long t = System.nanoTime();
+            int found = 0;
+            for (Info i : all) {
+                if (looking != n) return;
+                String s;
+                try { s = words(i); } catch (IOException | RuntimeException e) { continue; }
+                String[] c = cut(s, w);
+                if (c != null) {
+                    String title;
+                    synchronized (Core.this) { title = label(i); }
+                    l.add(Json.raw(Json.list(Arrays.asList(i.id, i.path, title, c[0], c[1]))));
+                    if (++found == 100) break;
+                }
+                if (!l.isEmpty() && System.nanoTime() - t > 150000000L) { out.event("found", Json.of("n", n, "l", Json.raw(Json.list(l)), "done", false)); l.clear(); t = System.nanoTime(); }
+            }
+            if (looking == n) out.event("found", Json.of("n", n, "l", Json.raw(Json.list(l)), "done", true));
+        } });
+    }
+
+    private String words(Info i) throws IOException {
+        String k = i.id + "\t" + i.modified, s = texts.get(k);  // only the slow thread is here
+        if (s != null && i.modified != 0) return s;
+        if (i.size > 1 << 20) return "";
+        s = new Doc(disk.read(i.id, 0)).text();
+        String was = texts.put(k, s);
+        held += s.length() - (was == null ? 0 : was.length());
+        for (Iterator<String> x = texts.values().iterator(); held > 6 << 20 && x.hasNext(); ) { held -= x.next().length(); x.remove(); }
+        return s;
+    }
+
+    /** The place in a text where the words stand, together if they do somewhere; and the words to look for. Null if one of them is missing. */
+    static String[] cut(String s, String[] w) {
+        String low = s.toLowerCase(Locale.ROOT), what = String.join(" ", w);
+        if (low.length() != s.length()) { low = s; }  // a few letters grow when they are made small
+        int a = low.indexOf(what);
+        if (a < 0) {
+            what = w[0];
+            for (String x : w) { if (low.indexOf(x) < 0) return null; if (x.length() > what.length()) what = x; }
+            a = low.indexOf(what);
+        }
+        int z = a + what.length(), from = Math.max(0, a - 36), to = Math.min(s.length(), z + 90);
+        while (from > 0 && from < a && !Character.isWhitespace(s.charAt(from - 1))) from++;
+        while (to < s.length() && to > z && !Character.isWhitespace(s.charAt(to))) to--;
+        return new String[]{(from > 0 ? "… " : "") + Markdown.escape(plainly(s.substring(from, a))) + "<mark>" + Markdown.escape(s.substring(a, z)) + "</mark>" + Markdown.escape(plainly(s.substring(z, to))) + (to < s.length() ? " …" : ""), s.substring(a, z)};
+    }
+
+    private static String plainly(String s) { return s.replaceAll("[*_`#>|]+", "").replaceAll("\\s+", " "); }
 
     /** Where a link leads: a note in the folder is opened, and the answer is true. */
     boolean follow(String href) {

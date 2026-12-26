@@ -32,6 +32,7 @@ final class Talk {
             + "If the passage is long and only some places change: each place as <mdink-old>the words as they are now</mdink-old><mdink-new>the words that replace them</mdink-new>. "
             + "Copy the old words exactly, with enough of what surrounds them to occur only once in the passage. To add something, take the words next to it as the old ones and repeat them in the new. Places must not overlap.\n"
             + "Change only what they asked for. Keep their voice, their facts, their Markdown, formulas and links, and their paragraphs.\n"
+            + "A code block marked mermaid is drawn as a picture in the document. When they ask for a diagram, write one, with short labels: flowchart, sequenceDiagram, stateDiagram-v2, classDiagram, erDiagram, mindmap or pie.\n"
             + "When they highlight words, what they say then is about those words: leave the rest as it is, unless they ask for more.\n"
             + "When they only ask or wonder, answer briefly in plain words, without these tags.\n"
             + "The conversation belongs to this document and may go on another day, about another passage: always work from the document and the passage that they sent last.\n"
@@ -69,7 +70,7 @@ final class Talk {
     };
 
     /** A document's conversation is found by this, which says nothing about its name or place. */
-    private static String key(String id) {
+    static String key(String id) {
         try {
             StringBuilder b = new StringBuilder();
             for (byte x : java.security.MessageDigest.getInstance("SHA-256").digest(id.getBytes(java.nio.charset.StandardCharsets.UTF_8))) b.append(String.format("%02x", x));
